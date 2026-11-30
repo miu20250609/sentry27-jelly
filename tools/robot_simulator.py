@@ -59,12 +59,12 @@ class Simulator:
         self.selectors = {}
         self.connect_buttons = {}
         self.rx = dm_usbcan.Receiver()
-        self.job = None
+        self.jobs = {}
+        self.page_settings = {}
         self.sequence = 0
         self.started = time.monotonic()
         self.status_time = None
         self.last_rx_log = {}
-        self.next_due = {}
         self.role = ""
         self.command = tk.StringVar()
         self.interval = tk.StringVar(value="50")
@@ -111,8 +111,10 @@ class Simulator:
         self.repeat = ttk.Button(actions, text="周期发送", command=lambda: self.start(True))
         for btn in (self.once, self.repeat):
             btn.pack(side="left", padx=4)
-        ttk.Button(actions, text="停止发送", command=self.stop).pack(side="left", padx=4)
-        ttk.Label(actions, textvariable=self.activity).pack(side="right")
+        self.stop_button = ttk.Button(actions, text="停止本路", command=lambda: self.stop(self.role))
+        self.stop_button.pack(side="left", padx=4)
+        ttk.Button(actions, text="全部停止", command=self.stop_all).pack(side="left", padx=4)
+        ttk.Label(main, textvariable=self.activity).pack(anchor="w", padx=8)
         ttk.Label(main, textvariable=self.feedback, foreground="#176477").pack(anchor="w", pady=5)
         logbar = ttk.Frame(main)
         logbar.pack(fill="x")
@@ -147,7 +149,7 @@ class Simulator:
                 box.set("")
 
     def disconnect(self, kind):
-        self.stop()
+        self.stop("裁判系统" if kind == "UART" else "NUC")
         port = self.links.pop(kind, None)
         if port is not None:
             port.close()
@@ -183,12 +185,19 @@ class Simulator:
         role = ROLES[self.tabs.index("current")]
         if role == self.role:
             return
+        if self.role:
+            self.page_settings[self.role] = (self.command.get(), self.interval.get(),
+                                             {k: v.get() for k, v in self.opts.items()})
         self.role = role
         choices = {"NUC": (DRIVE, DECISION), "NX": (FIELDS,),
                    "裁判系统": (GROUP, *protocol.REF_COMMANDS)}[role]
         self.menu.configure(values=choices)
-        self.menu.current(0)
+        cmd, interval, values = self.page_settings.get(role, (choices[0], "50", {}))
+        self.command.set(cmd)
+        self.interval.set(interval)
         self.change_command()
+        for key, value in values.items():
+            self.opts[key].set(value)
 
     def field(self, key, label, value, choices=None):
         row = len(self.opts)
@@ -202,7 +211,8 @@ class Simulator:
         box.grid(row=row, column=1, sticky="w", pady=2)
 
     def change_command(self, event=None):
-        self.stop()
+        if event is not None:
+            self.stop(self.role)
         for child in self.form.winfo_children():
             child.destroy()
         self.opts.clear()
@@ -222,18 +232,27 @@ class Simulator:
             msg = "字段说明　flags 包含开火与扫描请求，另外两个字段为 yaw、pitch。"
             ttk.Label(self.form, text=msg).pack(anchor="w")
         state = "disabled" if cmd == FIELDS else "normal"
+        self.stop_button.configure(state=state)
         self.once.configure(state=state)
         self.repeat.configure(state=state)
         self.period.configure(state="disabled" if cmd in (GROUP, FIELDS) else "normal")
 
-    def stop(self):
-        if self.job is not None:
-            self.root.after_cancel(self.job)
-            self.job = None
-        self.activity.set("已停止")
+    def show_activity(self):
+        active = [role for role in ROLES if role in self.jobs]
+        self.activity.set("正在发送：" + "、".join(active) if active else "已停止")
+
+    def stop(self, role):
+        timer = self.jobs.pop(role, None)
+        if timer is not None:
+            self.root.after_cancel(timer)
+        self.show_activity()
+
+    def stop_all(self):
+        for role in tuple(self.jobs):
+            self.stop(role)
 
     def start(self, periodic):
-        self.stop()
+        role = self.role
         cmd = self.command.get()
         if self.role == "NX":
             return
@@ -257,54 +276,81 @@ class Simulator:
         except (ValueError, OverflowError) as error:
             self.note(f"参数错误　{error}")
             return
-        self.next_due.clear()
+        self.stop(role)
+        due = {}
+
+        def schedule(delay, callback):
+            self.jobs[role] = self.root.after(delay, callback)
+            self.show_activity()
+
+        def failed(error):
+            self.note(f"{role} 发送失败　{error}")
+            self.disconnect(kind)
+
+        def finish_cycle():
+            if periodic:
+                schedule(period, cycle)
+            else:
+                self.jobs.pop(role, None)
+                self.show_activity()
+
+        def send_split(frames, index, tail):
+            ident, data = frames[index]
+            try:
+                self.write(kind, data[5:] if tail else data[:5])
+            except (OSError, ValueError) as error:
+                failed(error)
+                return
+            if not tail:
+                schedule(5, lambda: send_split(frames, index, True))
+                return
+            self.note(f"TX 裁判  0x{ident:04X}  {data.hex(' ')}")
+            if index + 1 < len(frames):
+                schedule(0, lambda: send_split(frames, index + 1, False))
+            else:
+                finish_cycle()
+
         def cycle():
-            self.job = None
             try:
                 if kind == "CAN":
                     ident, data = can_frame
                     self.write(kind, dm_usbcan.packet(ident, data))
-                    self.note(f"TX {self.role}  0x{ident:03X}  [{len(data)}]  {data.hex(' ')}")
+                    self.note(f"TX {role}  0x{ident:03X}  [{len(data)}]  {data.hex(' ')}")
                 else:
-                    self.send_ref(cmd, opt, periodic)
+                    mode = protocol.MODES[opt["mode"]]
+                    frames = self.ref_batch(cmd, opt, periodic, due, mode)
+                    if frames and mode == "split":
+                        send_split(frames, 0, False)
+                        return
+                    if frames and mode == "burst":
+                        self.write(kind, b"".join(data for _, data in frames))
+                    for ident, data in frames:
+                        if mode != "burst":
+                            self.write(kind, data)
+                        self.note(f"TX 裁判  0x{ident:04X}  {data.hex(' ')}")
             except (OSError, ValueError) as error:
-                self.note(f"发送失败　{error}")
-                self.disconnect(kind)
+                failed(error)
                 return
-            if periodic:
-                self.activity.set("周期发送中")
-                self.job = self.root.after(period, cycle)
-            else:
-                self.activity.set("已单次发送")
+            finish_cycle()
         cycle()
 
     def write(self, kind, data):
         if self.links[kind].write(data) != len(data):
             raise OSError("串口写入不完整")
 
-    def send_ref(self, cmd, opt, periodic):
+    def ref_batch(self, cmd, opt, periodic, due, mode):
         now = time.monotonic()
         commands = []
         if cmd == GROUP:
             for ident, _, hz, _ in MESSAGES:
-                if not periodic or now >= self.next_due.get(ident, 0):
+                if not periodic or now >= due.get(ident, 0):
                     commands.append(ident)
-                    self.next_due[ident] = now + 1 / hz
+                    due[ident] = now + 1 / hz
         else:
             commands.append(protocol.REF_COMMANDS[cmd])
-        mode = protocol.MODES[opt["mode"]]
         frames = protocol.referee_frames(commands, now - self.started, int(opt["robot"]), self.sequence, mode)
-        if frames and mode == "burst":
-            self.write("UART", b"".join(data for _, data in frames))
-        for ident, data in frames:
-            if mode == "split":
-                self.write("UART", data[:5])
-                time.sleep(0.005)
-                self.write("UART", data[5:])
-            elif mode != "burst":
-                self.write("UART", data)
-            self.note(f"TX 裁判  0x{ident:04X}  {data.hex(' ')}")
         self.sequence = (self.sequence + len(frames)) & 255
+        return frames
 
     def poll(self):
         link = self.links.get("CAN")
@@ -338,7 +384,7 @@ class Simulator:
         self.root.after_cancel(self.poll_job)
         for kind in tuple(self.links):
             self.disconnect(kind)
-        self.stop()
+        self.stop_all()
         self.root.destroy()
 
 

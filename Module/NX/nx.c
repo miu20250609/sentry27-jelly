@@ -1,4 +1,5 @@
 #include "nx.h"
+#include "robot_config.h"
 #include <string.h>
 
 #define NX_SCAN_TIMEOUT_MS 200U
@@ -87,3 +88,66 @@ nx_ctrl_t *Get_NX_Ctrl_Instance(void)
 {
     return &nx_instance;
 }
+
+#if GIMBAL_CAN_BENCH
+enum {
+    NX_BENCH_REQUEST_ID = 0x700U,
+    NX_BENCH_REPLY_ID = 0x701U,
+    NX_BENCH_QUEUE_SIZE = 16U
+};
+
+static struct {
+    CAN_HandleTypeDef *can;
+    uint8_t replies[NX_BENCH_QUEUE_SIZE][8];
+    uint16_t received;
+    uint8_t read, write, queued;
+} nx_bench;
+
+static void NX_BenchReceive(const uint8_t *data, uint32_t id, void *argument)
+{
+    ++nx_bench.received;
+    if (nx_bench.queued == NX_BENCH_QUEUE_SIZE)
+        return;
+
+    uint8_t *reply = nx_bench.replies[nx_bench.write];
+    memcpy(reply, data, 6U);
+    reply[6] = (uint8_t)nx_bench.received;
+    reply[7] = (uint8_t)(nx_bench.received >> 8);
+    nx_bench.write = (nx_bench.write + 1U) % NX_BENCH_QUEUE_SIZE;
+    ++nx_bench.queued;
+}
+
+void NX_BenchInit(CAN_HandleTypeDef *hcan)
+{
+    CAN_Instance_t *can = BSP_CAN_Init(hcan);
+    if (BSP_CAN_RegisterStdDataCallback(can, NX_BENCH_REQUEST_ID, 6U,
+                                      NX_BenchReceive, NULL) == CAN_OK)
+        nx_bench.can = hcan;
+}
+
+void NX_BenchTask(const void *argument)
+{
+    CAN_TxHeaderTypeDef header = {0};
+    header.StdId = NX_BENCH_REPLY_ID;
+    header.IDE = CAN_ID_STD;
+    header.RTR = CAN_RTR_DATA;
+    header.DLC = 8U;
+    while (1)
+    {
+        osDelay(1);
+        if (nx_bench.can == NULL || (nx_bench.can->Instance->ESR & CAN_ESR_BOFF) != 0U)
+            continue;
+
+        uint32_t mailbox;
+        const uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        if (nx_bench.queued != 0U && HAL_CAN_GetTxMailboxesFreeLevel(nx_bench.can) != 0U &&
+            HAL_CAN_AddTxMessage(nx_bench.can, &header, nx_bench.replies[nx_bench.read], &mailbox) == HAL_OK)
+        {
+            nx_bench.read = (nx_bench.read + 1U) % NX_BENCH_QUEUE_SIZE;
+            --nx_bench.queued;
+        }
+        __set_PRIMASK(primask);
+    }
+}
+#endif

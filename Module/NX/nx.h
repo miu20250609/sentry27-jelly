@@ -24,6 +24,8 @@ typedef struct
 } nx_ctrl_t;
 
 void NX_Init(CAN_HandleTypeDef *hcan);
+void NX_BenchInit(CAN_HandleTypeDef *hcan);
+void NX_BenchTask(const void *argument);
 enum {
     NX_FOLD_INHIBITED = 1U, NX_FOLD_REQUESTED = 2U, NX_FOLD_PARKED = 4U,
     NX_FOLD_COMPLETE = 8U, NX_UPRIGHT_COMPLETE = 16U, NX_FOLD_PROCESS_ACTIVE = 32U

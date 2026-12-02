@@ -1,4 +1,5 @@
 """Windows desktop simulator. Run with python tools/robot_simulator.py."""
+import secrets
 import struct
 import time
 import tkinter as tk
@@ -17,7 +18,8 @@ from referee_simulator import MESSAGES
 ROLES = ("NUC", "NX", "裁判系统")
 DECISION = "0x401  自决策值"
 DRIVE = "0x402  底盘速度与折叠请求"
-FIELDS = "0x404  字段说明（离线）"
+NX_ANGLES = "0x404  角度目标（CAN2）"
+NX_BENCH = "CAN2 通信回显"
 GROUP = "整组 · 10 条裁判报文"
 
 
@@ -62,6 +64,12 @@ class Simulator:
         self.jobs = {}
         self.page_settings = {}
         self.sequence = 0
+        self.nx_sequence = secrets.randbits(32)
+        self.nx_pending = {}
+        self.nx_replied = {}
+        self.nx_sent = self.nx_unique = self.nx_duplicates = self.nx_timeouts = 0
+        self.nx_board_count = None
+        self.nx_summary = tk.StringVar()
         self.started = time.monotonic()
         self.status_time = None
         self.last_rx_log = {}
@@ -111,7 +119,7 @@ class Simulator:
         self.repeat = ttk.Button(actions, text="周期发送", command=lambda: self.start(True))
         for btn in (self.once, self.repeat):
             btn.pack(side="left", padx=4)
-        self.stop_button = ttk.Button(actions, text="停止本路", command=lambda: self.stop(self.role))
+        self.stop_button = ttk.Button(actions, text="停止本路", command=self.stop_current)
         self.stop_button.pack(side="left", padx=4)
         ttk.Button(actions, text="全部停止", command=self.stop_all).pack(side="left", padx=4)
         ttk.Label(main, textvariable=self.activity).pack(anchor="w", padx=8)
@@ -149,7 +157,11 @@ class Simulator:
                 box.set("")
 
     def disconnect(self, kind):
-        self.stop("裁判系统" if kind == "UART" else "NUC")
+        if kind == "CAN":
+            self.stop("NUC")
+            self.stop("NX")
+        else:
+            self.stop("裁判系统")
         port = self.links.pop(kind, None)
         if port is not None:
             port.close()
@@ -189,7 +201,7 @@ class Simulator:
             self.page_settings[self.role] = (self.command.get(), self.interval.get(),
                                              {k: v.get() for k, v in self.opts.items()})
         self.role = role
-        choices = {"NUC": (DRIVE, DECISION), "NX": (FIELDS,),
+        choices = {"NUC": (DRIVE, DECISION), "NX": (NX_ANGLES, NX_BENCH),
                    "裁判系统": (GROUP, *protocol.REF_COMMANDS)}[role]
         self.menu.configure(values=choices)
         cmd, interval, values = self.page_settings.get(role, (choices[0], "50", {}))
@@ -212,7 +224,7 @@ class Simulator:
 
     def change_command(self, event=None):
         if event is not None:
-            self.stop(self.role)
+            self.stop_current()
         for child in self.form.winfo_children():
             child.destroy()
         self.opts.clear()
@@ -228,14 +240,18 @@ class Simulator:
         elif self.role == "裁判系统":
             self.field("robot", "哨兵编号", "7", ("7", "107"))
             self.field("mode", "串口数据模式", "正常", tuple(protocol.MODES))
-        else:
-            msg = "字段说明　flags 包含开火与扫描请求，另外两个字段为 yaw、pitch。"
-            ttk.Label(self.form, text=msg).pack(anchor="w")
-        state = "disabled" if cmd == FIELDS else "normal"
-        self.stop_button.configure(state=state)
-        self.once.configure(state=state)
-        self.repeat.configure(state=state)
-        self.period.configure(state="disabled" if cmd in (GROUP, FIELDS) else "normal")
+        elif cmd == NX_ANGLES:
+            self.field("mode", "模式开关 A", "关", ("关", "开"))
+            self.field("scan", "连续旋转扫描", "关", ("关", "开"))
+            self.field("pitch", "小 pitch (°)", "0")
+            self.field("yaw", "小 yaw (°)", "0")
+        elif cmd == NX_BENCH:
+            self.field("test_data", "测试数据 (uint16)", "0x1234")
+            ttk.Label(self.form, textvariable=self.nx_summary).grid(row=1, column=0, columnspan=2, sticky="w")
+            self.show_nx_summary()
+        self.once.configure(text="单次发送")
+        self.repeat.configure(text="周期发送")
+        self.period.configure(state="disabled" if cmd == GROUP else "normal")
 
     def show_activity(self):
         active = [role for role in ROLES if role in self.jobs]
@@ -247,6 +263,9 @@ class Simulator:
             self.root.after_cancel(timer)
         self.show_activity()
 
+    def stop_current(self):
+        self.stop(self.role)
+
     def stop_all(self):
         for role in tuple(self.jobs):
             self.stop(role)
@@ -254,9 +273,8 @@ class Simulator:
     def start(self, periodic):
         role = self.role
         cmd = self.command.get()
-        if self.role == "NX":
-            return
-        kind = "UART" if self.role == "裁判系统" else "CAN"
+        kind = "UART" if role == "裁判系统" else "CAN"
+        job = role
         if kind not in self.links:
             self.note(f"请先连接 {kind} 接口")
             return
@@ -271,16 +289,24 @@ class Simulator:
                 can_frame = (0x402, payload)
             elif cmd == DECISION:
                 can_frame = (0x401, protocol.decision(opt["decision"]))
+            elif cmd == NX_ANGLES:
+                can_frame = (protocol.NX_ANGLES_TX,
+                             protocol.nx_angles(opt["mode"] == "开", opt["scan"] == "开",
+                                                opt["yaw"], opt["pitch"]))
+            elif cmd == NX_BENCH:
+                test_data = int(opt["test_data"], 0)
+                if not 0 <= test_data <= 0xffff:
+                    raise ValueError("测试数据范围为 0 到 65535")
             elif kind == "CAN":
                 raise ValueError("未知的 CAN 发送指令")
         except (ValueError, OverflowError) as error:
             self.note(f"参数错误　{error}")
             return
-        self.stop(role)
+        self.stop_current()
         due = {}
 
         def schedule(delay, callback):
-            self.jobs[role] = self.root.after(delay, callback)
+            self.jobs[job] = self.root.after(delay, callback)
             self.show_activity()
 
         def failed(error):
@@ -291,7 +317,7 @@ class Simulator:
             if periodic:
                 schedule(period, cycle)
             else:
-                self.jobs.pop(role, None)
+                self.jobs.pop(job, None)
                 self.show_activity()
 
         def send_split(frames, index, tail):
@@ -313,8 +339,11 @@ class Simulator:
         def cycle():
             try:
                 if kind == "CAN":
-                    ident, data = can_frame
-                    self.write(kind, dm_usbcan.packet(ident, data))
+                    if cmd == NX_BENCH:
+                        ident, data = self.send_nx_bench(test_data)
+                    else:
+                        ident, data = can_frame
+                        self.write(kind, dm_usbcan.packet(ident, data))
                     self.note(f"TX {role}  0x{ident:03X}  [{len(data)}]  {data.hex(' ')}")
                 else:
                     mode = protocol.MODES[opt["mode"]]
@@ -352,13 +381,58 @@ class Simulator:
         self.sequence = (self.sequence + len(frames)) & 255
         return frames
 
+    def show_nx_summary(self):
+        board = "—" if self.nx_board_count is None else str(self.nx_board_count)
+        self.nx_summary.set(
+            f"已发送 {self.nx_sent}   唯一回显 {self.nx_unique}   重复 {self.nx_duplicates}"
+            f"   超时 {self.nx_timeouts}   等待 {len(self.nx_pending)}   板端累计 {board}"
+        )
+
+    def send_nx_bench(self, test_data):
+        sequence = self.nx_sequence
+        data = protocol.nx_bench_request(sequence, test_data)
+        self.write("CAN", dm_usbcan.packet(protocol.NX_BENCH_TX, data))
+        self.nx_sequence = (sequence + 1) & 0xffffffff
+        self.nx_pending[sequence] = (time.monotonic() + protocol.NX_BENCH_TIMEOUT, test_data)
+        self.nx_sent += 1
+        self.show_nx_summary()
+        return protocol.NX_BENCH_TX, data
+
+    def receive_nx_bench(self, data):
+        if len(data) != 8:
+            return
+        sequence, test_data, count = protocol.nx_bench_reply(data)
+        pending = self.nx_pending.get(sequence)
+        if pending is not None and test_data == pending[1]:
+            del self.nx_pending[sequence]
+            self.nx_unique += 1
+            self.nx_board_count = count
+            self.nx_replied[sequence] = test_data
+            if len(self.nx_replied) > 4096:
+                del self.nx_replied[next(iter(self.nx_replied))]
+            self.show_nx_summary()
+            self.note(f"RX NX   0x701  序号 {sequence:08X}  数据 {test_data:04X}  板端累计 {count}")
+        elif self.nx_replied.get(sequence) == test_data:
+            self.nx_duplicates += 1
+            self.show_nx_summary()
+
     def poll(self):
         link = self.links.get("CAN")
         now = time.monotonic()
+        while self.nx_pending:
+            sequence = next(iter(self.nx_pending))
+            if now < self.nx_pending[sequence][0]:
+                break
+            del self.nx_pending[sequence]
+            self.nx_timeouts += 1
+            self.show_nx_summary()
         if link:
             try:
                 chunk = link.read(min(link.in_waiting, 8192))
                 for ident, data in self.rx.feed(chunk):
+                    if ident == protocol.NX_BENCH_RX:
+                        self.receive_nx_bench(data)
+                        continue
                     if ident not in (0x501, 0x504, 0x505):
                         continue
                     if ident == 0x505 and len(data) == 1:

@@ -12,7 +12,6 @@
 #include "NX/nx.h"
 #include "DBUS/dbus.h"
 #include "IMU/HI12/hi12.h"
-#include "IMU/IM900/im900.h"
 #include "VOFA/vofa.h"
 #include "robot_config.h"
 
@@ -145,7 +144,7 @@ typedef struct
     nx_ctrl_t* nx_ctrl;
     rc_instance* rc;
     hi12_t* hi12;
-    im900_t* im900;
+    hi12_t* base_hi12; // USART6 基座 HI12（替换原 IM900），提供大 yaw。
 
     vofa_t* vofa;
 } gimbal_t;

@@ -32,7 +32,11 @@ typedef struct
 } hi12_t;
 
 void HI12_Init(UART_HandleTypeDef* uart_handle);
-hi12_t *Get_HI12_Instance(void);
+hi12_t* HI12_GetInstance(const UART_HandleTypeDef* uart_handle);
+bool HI12_GetInstanceData(const hi12_t* device, SensorDataPacket* data, uint32_t* update_time);
+
+// 常规云台调用沿用 USART1。
+hi12_t* Get_HI12_Instance(void);
 bool HI12_GetData(SensorDataPacket* data, uint32_t* update_time);
 
 #endif //STANDARD_ROBOT_C_HI12_H

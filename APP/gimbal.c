@@ -52,11 +52,13 @@ const j4340_config_t gimbal_big_pitch_motor_config = {
 
 static const struct {
     bool upright_calibrated;
-    fp32 upright_rad, speed_limit_rad_s;
+    fp32 upright_rad, bench_upright_offset_rad, speed_limit_rad_s;
     fp32 position_tolerance_rad, rest_speed_rad_s;
     uint32_t settle_ms;
 } big_pitch_config = {
-    .upright_calibrated = false, .upright_rad = 0.0f, .speed_limit_rad_s = 0.0f,
+    .upright_calibrated = false, .upright_rad = 0.0f,
+    .bench_upright_offset_rad = 1.04719755f,
+    .speed_limit_rad_s = 0.2f,
     .position_tolerance_rad = 0.02f, .rest_speed_rad_s = 0.05f, .settle_ms = 300U
 };
 
@@ -95,7 +97,7 @@ void Gimbal_Init(gimbal_t* gimbal_ptr)
     gimbal_ptr->nx_ctrl = Get_NX_Ctrl_Instance();
     gimbal_ptr->rc = Get_DBUS_Instance();
     gimbal_ptr->hi12 = Get_HI12_Instance();
-    gimbal_ptr->im900 = Get_IM900_Instance();
+    gimbal_ptr->base_hi12 = HI12_GetInstance(&huart6);
 
     gimbal_ptr->big_pitch.motor = Get_J4340_Ptr(gimbal_big_pitch_motor_config.hcan,
                                                  gimbal_big_pitch_motor_config.motor_id);
@@ -114,14 +116,15 @@ void Gimbal_Init(gimbal_t* gimbal_ptr)
     gimbal_pid_init(gimbal_ptr);
 }
 
-static void big_pitch_observe_pose(big_pitch_ctrl_t* axis, bool valid, bool upright_calibrated)
+static void big_pitch_observe_pose(big_pitch_ctrl_t* axis, bool valid,
+                                   bool upright_valid, fp32 upright_rad)
 {
     big_pitch_pose_t candidate = BIG_PITCH_POSE_UNKNOWN;
     if (valid && fabsf(axis->measure.velocity) <= big_pitch_config.rest_speed_rad_s)
     {
         const bool folded = fabsf(axis->measure.position - axis->folded_rad) <= big_pitch_config.position_tolerance_rad;
-        const bool upright = upright_calibrated &&
-            fabsf(axis->measure.position - big_pitch_config.upright_rad) <= big_pitch_config.position_tolerance_rad;
+        const bool upright = upright_valid &&
+            fabsf(axis->measure.position - upright_rad) <= big_pitch_config.position_tolerance_rad;
         if (folded != upright)
             candidate = folded ? BIG_PITCH_POSE_FOLDED : BIG_PITCH_POSE_UPRIGHT;
     }
@@ -147,9 +150,12 @@ static void gimbal_update_big_pitch(gimbal_t* g, bool request_valid)
                        axis->measure.status <= 1U && isfinite(axis->measure.position) &&
                        isfinite(axis->measure.velocity);
     const bool reference_valid = fresh && j4340_get_first_position(axis->motor, &axis->folded_rad);
-    const bool upright_calibrated = big_pitch_config.upright_calibrated && isfinite(big_pitch_config.upright_rad) &&
-                                    fabsf(big_pitch_config.upright_rad) <= gimbal_big_pitch_motor_config.p_max;
-    big_pitch_observe_pose(axis, reference_valid, upright_calibrated);
+    const fp32 upright_rad = big_pitch_config.upright_calibrated ? big_pitch_config.upright_rad :
+                             axis->folded_rad + big_pitch_config.bench_upright_offset_rad;
+    const bool upright_valid = reference_valid && isfinite(upright_rad) &&
+                              fabsf(upright_rad) <= gimbal_big_pitch_motor_config.p_max &&
+                              fabsf(upright_rad - axis->folded_rad) > 2.0f * big_pitch_config.position_tolerance_rad;
+    big_pitch_observe_pose(axis, reference_valid, upright_valid, upright_rad);
     const bool drive_allowed = reference_valid &&
         isfinite(big_pitch_config.speed_limit_rad_s) && big_pitch_config.speed_limit_rad_s > 0.0f &&
         big_pitch_config.speed_limit_rad_s <= gimbal_big_pitch_motor_config.v_max &&
@@ -159,7 +165,7 @@ static void gimbal_update_big_pitch(gimbal_t* g, bool request_valid)
     {
         if (g->fold.requested && g->fold.parked)
             target = BIG_PITCH_FOLD;
-        if (!g->fold.requested && upright_calibrated)
+        if (!g->fold.requested && upright_valid)
             target = BIG_PITCH_UPRIGHT;
     }
     if (drive_allowed && axis->active && target == BIG_PITCH_IDLE)
@@ -193,7 +199,7 @@ static void gimbal_update_big_pitch(gimbal_t* g, bool request_valid)
 
     fp32 position = axis->hold_rad;
     if (target == BIG_PITCH_FOLD) position = axis->folded_rad;
-    if (target == BIG_PITCH_UPRIGHT) position = big_pitch_config.upright_rad;
+    if (target == BIG_PITCH_UPRIGHT) position = upright_rad;
     if (now - axis->last_command < 10U)
         return;
     axis->last_command = now;
@@ -375,10 +381,11 @@ static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr)
 
 static bool gimbal_fold_pose(gimbal_t* g, const SensorDataPacket* sample, bool fresh)
 {
-    im900_data_t base;
+    SensorDataPacket base;
+    uint32_t base_time;
     const uint32_t now = HAL_GetTick();
-    bool valid = fresh && IM900_GetData(&base) && (base.data_flags & IM900_DATA_EULER) &&
-                 now - base.update_time < HI12_TIMEOUT_MS && isfinite(base.yaw);
+    bool valid = fresh && HI12_GetInstanceData(g->base_hi12, &base, &base_time) &&
+                 (uint32_t)(now - base_time) < HI12_TIMEOUT_MS && isfinite(base.yaw);
     bool aligned = false;
     if (valid)
     {
@@ -663,8 +670,10 @@ static void gimbal_send_rc(const gimbal_t* gimbal_ptr)
 static void gimbal_send_angle(const gimbal_t* gimbal_ptr)
 {
 #if GIMBAL_VOFA_PORT != VOFA_PORT_UART6
-    im900_data_t data;
-    if (IM900_GetData(&data) && (data.data_flags & IM900_DATA_EULER) != 0U)
+    SensorDataPacket data;
+    uint32_t update_time;
+    if (HI12_GetInstanceData(gimbal_ptr->base_hi12, &data, &update_time) &&
+        (uint32_t)(HAL_GetTick() - update_time) < HI12_TIMEOUT_MS && isfinite(data.yaw))
         CBoard_IMU_Transmit(data.yaw);
 #endif
 

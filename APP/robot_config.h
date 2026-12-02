@@ -15,6 +15,17 @@
 #error "CHASSIS_COMM_ONLY must be 0 or 1"
 #endif
 
+// 云台 CAN2 通信台架，仅运行回显和灯效。
+#ifndef GIMBAL_CAN_BENCH
+#define GIMBAL_CAN_BENCH 0
+#endif
+
+// 双 HI12 台架，仅收 USART1/USART6 姿态数据，优先于板型选择。
+// 2026-12-02 台架验证通过后恢复 0；正常云台构建 USART6 为基座 HI12（替换原 IM900）。
+#ifndef GIMBAL_HI12_BENCH
+#define GIMBAL_HI12_BENCH 0
+#endif
+
 // 选择 VOFA 接口，观测变量在各板 debug() 的发送数组中修改。
 #define VOFA_PORT_OFF 0
 #define VOFA_PORT_UART1 1
@@ -47,7 +58,7 @@
 #ifndef CHASSIS
 //#define CHASSIS
 #endif
-#define GIMBAL
+//#define GIMBAL
 #ifndef OMNI
 #define OMNI
 #endif

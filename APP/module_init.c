@@ -24,7 +24,10 @@
 
 void Modules_Init(void) {
     DWT_Init(DWT_CLOCK_FREQ);
-#ifdef CHASSIS
+#if GIMBAL_HI12_BENCH
+    HI12_Init(&huart1);
+    HI12_Init(&huart6);
+#elif defined(CHASSIS)
 #if CHASSIS_COMM_ONLY
     NUC_InitRefereeCAN(&hcan2);
     Referee_Init(&huart1);
@@ -47,6 +50,8 @@ void Modules_Init(void) {
     CBoard_Chassis_Init(&hcan2);
     NX_Init(&hcan2);
 #endif
+#elif GIMBAL_CAN_BENCH
+    NX_BenchInit(&hcan2);
 #else
     dbus_init(RC_DIRECT, &hcan2);
     CBoard_Gimbal_Init(&hcan2);
@@ -56,7 +61,7 @@ void Modules_Init(void) {
     HI12_Init(&huart1);
 #endif
 #if GIMBAL_VOFA_PORT != VOFA_PORT_UART6
-    IM900_Init(&huart6);
+    HI12_Init(&huart6);
 #endif
     m3508_init(&hcan1, M3508_TX_1, 2);
     m2006_init(&hcan1, M2006_TX_2, 1);

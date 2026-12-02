@@ -11,9 +11,14 @@ osThreadId daemon_taskHandle;
 void task_init()
 {
 
-#ifdef CHASSIS
+#if GIMBAL_HI12_BENCH
+    // HI12 由 UART DMA 中断接收，无需创建控制任务。
+#elif defined(CHASSIS)
     osThreadDef(ChassisTask, Chassis_Task, osPriorityNormal, 0, 256);
     chassis_taskHandle = osThreadCreate(osThread(ChassisTask), NULL);
+#elif GIMBAL_CAN_BENCH
+    osThreadDef(GimbalBenchTask, NX_BenchTask, osPriorityNormal, 0, 128);
+    gimbal_taskHandle = osThreadCreate(osThread(GimbalBenchTask), NULL);
 #else
     osThreadDef(GimbalTask, Gimbal_Task, osPriorityNormal, 0, 256);
     gimbal_taskHandle = osThreadCreate(osThread(GimbalTask), NULL);

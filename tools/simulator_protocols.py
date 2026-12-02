@@ -5,6 +5,42 @@ import struct
 from referee_simulator import MESSAGES, encode, payloads
 
 
+NX_BENCH_TX = 0x700
+NX_BENCH_RX = 0x701
+NX_BENCH_TIMEOUT = 1.0
+NX_ANGLES_TX = 0x404
+
+
+def nx_angles(mode, scan, yaw, pitch):
+    """0x404 角度目标载荷：标准数据帧、DLC 5、小端、无帧头或软件 CRC。
+
+    Byte 0: 标志位（bit0 模式开关 A，bit1 连续旋转扫描使能）。
+    Byte 1-2: target_yaw；Byte 3-4: target_pitch。
+    角度均按「度 × 100」四舍五入（半数远离零）后转为 int16。
+    """
+    flags = int(bool(mode)) | int(bool(scan)) << 1
+    try:
+        angles = [float(yaw), float(pitch)]
+    except (TypeError, ValueError):
+        raise ValueError("角度须为数值") from None
+    if not all(math.isfinite(v) for v in angles):
+        raise ValueError("角度须为有限数值")
+    fixed = [int(v * 100 + math.copysign(0.5, v)) for v in angles]
+    if not all(-32768 <= v <= 32767 for v in fixed):
+        raise ValueError("角度须在 −327.68 至 327.67 度之间")
+    return struct.pack("<Bhh", flags, *fixed)
+
+
+def nx_bench_request(sequence, test_data):
+    return struct.pack("<IH", sequence, test_data)
+
+
+def nx_bench_reply(data):
+    if len(data) != 8:
+        raise ValueError("NX 回显需要 DLC 8")
+    return struct.unpack("<IHH", data)
+
+
 REF_NAMES = ("比赛状态", "机器人血量", "场地事件", "机器人状态", "功率与热量",
              "增益", "受击事件", "弹量", "RFID", "哨兵信息")
 REF_COMMANDS = {f"0x{cmd:04X}  {name}": cmd for (cmd, *_), name in zip(MESSAGES, REF_NAMES)}

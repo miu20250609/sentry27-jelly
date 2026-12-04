@@ -32,7 +32,7 @@ void RemoteDataProcess_UART(uint8_t *data, const uint16_t len)
     rc_data->ch1 = (int16_t)((((int16_t)data[1] >> 3) | ((int16_t)data[2] << 5)) & 0x07FF);
     rc_data->ch2 = (int16_t)((((int16_t)data[2] >> 6) | ((int16_t)data[3] << 2) | ((int16_t)data[4] << 10)) & 0x07FF);
     rc_data->ch3 = (int16_t)((((int16_t)data[4] >> 1) | ((int16_t)data[5] << 7)) & 0x07FF);
-    rc_data->roll = (int16_t)(data[16] | (data[17] << 8));
+    rc_data->roll = (int16_t)(data[14] | (data[15] << 8));
     rc_data->ch0 -= RC_CH_VALUE_OFFSET;
     rc_data->ch1 -= RC_CH_VALUE_OFFSET;
     rc_data->ch2 -= RC_CH_VALUE_OFFSET;
@@ -83,8 +83,9 @@ void RemoteData_UART2CAN()
     data[3] = (ch2 >> 2) & 0xFF;
     data[4] = ((ch2 >> 10) & 0x01) | ((ch3 << 1) & 0xFE);
     data[5] = ((ch3 >> 7) & 0x0F) | ((dbus_instance.rc_data.s1 & 0x03) << 4) | ((dbus_instance.rc_data.s2 & 0x03) << 6);
-    data[6] = dbus_instance.rc_data.roll & 0xFF;
-    data[7] = (dbus_instance.rc_data.roll >> 8) & 0xFF;
+    const int16_t roll = (int16_t)(dbus_instance.rc_data.roll + 1024);
+    data[6] = roll & 0xFF;
+    data[7] = (roll >> 8) & 0xFF;
 
     BSP_CAN_Transmit(dbus_instance.dbus_can, DBUS_CANID, CAN_ID_STD, data, 8);
 }

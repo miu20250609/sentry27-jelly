@@ -3,6 +3,7 @@
 #include <string.h>
 
 #define NX_SCAN_TIMEOUT_MS 200U
+#define NX_AIM_TIMEOUT_MS 200U
 
 static nx_ctrl_t nx_instance;
 
@@ -47,6 +48,18 @@ bool NX_GetScanRequest(const nx_ctrl_t* nx_ctrl, bool* scan)
     const bool fresh = nx_ctrl->init && nx_ctrl->data_ready &&
                        (uint32_t)(HAL_GetTick() - nx_ctrl->update_time) < NX_SCAN_TIMEOUT_MS;
     *scan = fresh && nx_ctrl->scan;
+    __set_PRIMASK(primask);
+    return fresh;
+}
+
+bool NX_IsAimCommandFresh(const nx_ctrl_t* nx_ctrl)
+{
+    if (nx_ctrl == NULL)
+        return false;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const bool fresh = nx_ctrl->init && nx_ctrl->data_ready &&
+                       (uint32_t)(HAL_GetTick() - nx_ctrl->update_time) < NX_AIM_TIMEOUT_MS;
     __set_PRIMASK(primask);
     return fresh;
 }

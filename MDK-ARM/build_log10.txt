@@ -1,0 +1,17 @@
+*** Using Compiler 'V5.06 update 5 (build 528)', folder: 'F:\keil5\ARM\ARMCC\Bin'
+Build target 'standard_robot_c'
+compiling dbus.c...
+../BSP/usart/bsp_uart.h(56): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_UART_H */
+../BSP/can/bsp_can.h(79): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_CAN_H */
+..\Module\DBUS\dbus.h(57): warning:  #1295-D: Deprecated declaration RemoteData_UART2CAN - give arg types
+  void RemoteData_UART2CAN();
+..\Module\DBUS\dbus.h(60): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_DBUS_H
+..\Module\DBUS\dbus.c: 4 warnings, 0 errors
+linking...
+Program Size: Code=44396 RO-data=844 RW-data=516 ZI-data=45596  
+FromELF: creating hex file...
+"standard_robot_c\standard_robot_c.axf" - 0 Error(s), 4 Warning(s).
+Build Time Elapsed:  00:00:02

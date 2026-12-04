@@ -97,6 +97,7 @@ typedef struct
     uint8_t open_friction;
     uint8_t friction_ready;
     uint8_t fire;
+    uint8_t nx_timeout;
 
     friction_ctrl_t friction_ctrl[2];
     trigger_ctrl_t trigger_ctrl;
@@ -129,6 +130,7 @@ typedef struct
     big_pitch_ctrl_t big_pitch;
     struct {
         fp32 reference_pitch, reference_relative_yaw;
+        fp32 reference_encoder_pitch, reference_encoder_yaw;
         fp32 base_yaw;
         uint32_t reference_since, aligned_since, last_report;
         uint8_t inhibited, requested, reference_pending, reference_valid;

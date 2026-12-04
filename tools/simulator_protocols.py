@@ -14,7 +14,7 @@ NX_ANGLES_TX = 0x404
 def nx_angles(mode, scan, yaw, pitch):
     """0x404 角度目标载荷：标准数据帧、DLC 5、小端、无帧头或软件 CRC。
 
-    Byte 0: 标志位（bit0 模式开关 A，bit1 连续旋转扫描使能）。
+    Byte 0: 标志位（bit0 开火，bit1 连续旋转扫描使能）。
     Byte 1-2: target_yaw；Byte 3-4: target_pitch。
     角度均按「度 × 100」四舍五入（半数远离零）后转为 int16。
     """

@@ -28,6 +28,7 @@ typedef struct
     int16_t current;
     int16_t temperature;
     int16_t last_ecd;
+    uint8_t updated;
 }gm6020_ecd_t;
 
 typedef struct

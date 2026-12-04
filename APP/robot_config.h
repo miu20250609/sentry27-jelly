@@ -21,7 +21,6 @@
 #endif
 
 // 双 HI12 台架，仅收 USART1/USART6 姿态数据，优先于板型选择。
-// 2026-12-02 台架验证通过后恢复 0；正常云台构建 USART6 为基座 HI12（替换原 IM900）。
 #ifndef GIMBAL_HI12_BENCH
 #define GIMBAL_HI12_BENCH 0
 #endif

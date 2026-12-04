@@ -84,6 +84,7 @@ void get_gm6020_measure(const uint8_t* rx_data, uint32_t id, void* arg)
     ecd->speed = (int16_t)((rx_data)[2] << 8 | (rx_data)[3]);
     ecd->current = (int16_t)((rx_data)[4] << 8 | (rx_data)[5]);
     ecd->temperature = (rx_data)[6];
+    ecd->updated = 1U;
 }
 
 gm6020_instance *Get_GM6020_Ptr(const uint16_t txid)

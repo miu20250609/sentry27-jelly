@@ -24,12 +24,14 @@ static const struct {
     fp32 motor_sign;
     fp32 encoder_sign;
     fp32 encoder_zero_rad;
+    bool auto_zero;
     uint32_t feedback_timeout_ms;
     uint32_t service_period_ms;
 } small_pitch_control_config = {
     .motor_sign = 1.0f,
     .encoder_sign = 1.0f,
     .encoder_zero_rad = 0.0f,
+    .auto_zero = true,
     .feedback_timeout_ms = 200U,
     .service_period_ms = 100U
 };
@@ -106,6 +108,7 @@ void Gimbal_Init(gimbal_t* gimbal_ptr)
     gimbal_ptr->pitch_motor = Get_J4310_Ptr(gimbal_small_pitch_motor_config.hcan,
         gimbal_small_pitch_motor_config.motor_id);
     gimbal_ptr->ctrl.pitch_ctrl.last_service_time = HAL_GetTick() - small_pitch_control_config.service_period_ms;
+    gimbal_ptr->ctrl.pitch_ctrl.encoder_zero_rad = small_pitch_control_config.encoder_zero_rad;
     gimbal_ptr->trigger_motor = Get_M2006_Ptr(M2006_TX_2);
     gimbal_ptr->friction_motor = Get_M3508_Ptr(M3508_TX_1);
 
@@ -459,6 +462,13 @@ static void gimbal_calc_current_angle(gimbal_t* gimbal_ptr)
         ctrl->target_pitch = gimbal_ptr->angle.pitch_deg;
         PID_clear(&ctrl->pitch_ctrl.pid);
     }
+    if (!ctrl->yaw_ctrl.encoder_ready && gimbal_ptr->yaw_motor->ecd[1].updated)
+    {
+        ctrl->yaw_ctrl.encoder_ready = 1U;
+        ctrl->target_yaw = gimbal_ptr->angle.yaw_deg;
+        PID_clear(&ctrl->yaw_ctrl.pid);
+        PID_clear(&ctrl->yaw_ctrl.speed_pid);
+    }
 }
 
 
@@ -480,8 +490,10 @@ static void gimbal_update_pitch_feedback(gimbal_t* gimbal_ptr)
     }
     if (!pitch->encoder_ready)
     {
+        if (small_pitch_control_config.auto_zero)
+            pitch->encoder_zero_rad = pitch->measure.position;
         gimbal_ptr->ctrl.encoder_pitch = theta_format(small_pitch_control_config.encoder_sign *
-            (pitch->measure.position - small_pitch_control_config.encoder_zero_rad) * 57.295779513f);
+            (pitch->measure.position - pitch->encoder_zero_rad) * 57.295779513f);
         pitch->encoder_ready = 1U;
     }
     else

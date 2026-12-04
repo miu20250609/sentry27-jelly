@@ -65,8 +65,9 @@ typedef struct
 {
     pid_t pid;
     pid_t speed_pid;
-    int16_t given_speed; 
-    fp32 out; 
+    int16_t given_speed;
+    fp32 out;
+    uint8_t encoder_ready;
 } angle_ctrl_t;
 
 // 角度误差为度，速度输出为 rad/s；状态与电机实例分别保存。
@@ -77,6 +78,7 @@ typedef struct
     J4310_Status_t tx_status;
     fp32 out;
     fp32 last_position;
+    fp32 encoder_zero_rad;
     uint32_t last_service_time;
     uint8_t feedback_valid;
     uint8_t feedback_changed;
@@ -144,7 +146,7 @@ typedef struct
     nx_ctrl_t* nx_ctrl;
     rc_instance* rc;
     hi12_t* hi12;
-    hi12_t* base_hi12; // USART6 基座 HI12（替换原 IM900），提供大 yaw。
+    hi12_t* base_hi12;
 
     vofa_t* vofa;
 } gimbal_t;

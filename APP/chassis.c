@@ -48,7 +48,7 @@ static const struct {
     uint32_t feedback_timeout_ms;
     uint32_t service_period_ms;
 } big_yaw_control_config = {
-    .motor_sign = 1.0f,
+    .motor_sign = -1.0f,
     .encoder_zero_rad = 0.0f,
     .encoder_sign = 1.0f,
     .imu_sign = -1.0f,

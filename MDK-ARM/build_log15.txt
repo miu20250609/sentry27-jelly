@@ -1,0 +1,35 @@
+*** Using Compiler 'V5.06 update 5 (build 528)', folder: 'F:\keil5\ARM\ARMCC\Bin'
+Build target 'standard_robot_c'
+compiling gimbal.c...
+../BSP/can/bsp_can.h(79): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_CAN_H */
+..\Module\motor/DJI/GM6020/gm6020.h(48): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_GM6020_H
+..\Module\motor/DJI/M2006/m2006.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M2006_H
+..\Module\motor/DJI/M3508/m3508.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M3508_H
+../BSP/usart/bsp_uart.h(56): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_UART_H */
+..\Module\DBUS/dbus.h(57): warning:  #1295-D: Deprecated declaration RemoteData_UART2CAN - give arg types
+  void RemoteData_UART2CAN();
+..\Module\DBUS/dbus.h(60): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_DBUS_H
+..\Module\COMM/CBoard_gimbal.h(29): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_CBOARD_GIMBAL_H
+..\Module\NX/nx.h(39): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NX_H
+..\Module\VOFA/vofa.h(21): warning:  #1295-D: Deprecated declaration Get_Vofa_Ptr - give arg types
+  vofa_t* Get_Vofa_Ptr();
+..\Module\VOFA/vofa.h(23): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_VOFA_H
+..\Module\NUC/nuc.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NUC_H
+..\APP\gimbal.c(335): warning:  #188-D: enumerated type mixed with another type
+      gimbal_ptr->ctrl.gimbal_controller = gimbal_ptr->rc->rc_data.s1;
+..\APP\gimbal.c: 13 warnings, 0 errors
+linking...
+Program Size: Code=44504 RO-data=844 RW-data=516 ZI-data=45596  
+FromELF: creating hex file...
+"standard_robot_c\standard_robot_c.axf" - 0 Error(s), 13 Warning(s).
+Build Time Elapsed:  00:00:03

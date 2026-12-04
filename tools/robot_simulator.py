@@ -241,7 +241,7 @@ class Simulator:
             self.field("robot", "哨兵编号", "7", ("7", "107"))
             self.field("mode", "串口数据模式", "正常", tuple(protocol.MODES))
         elif cmd == NX_ANGLES:
-            self.field("mode", "模式开关 A", "关", ("关", "开"))
+            self.field("mode", "开火", "关", ("关", "开"))
             self.field("scan", "连续旋转扫描", "关", ("关", "开"))
             self.field("pitch", "小 pitch (°)", "0")
             self.field("yaw", "小 yaw (°)", "0")

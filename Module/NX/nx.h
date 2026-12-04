@@ -33,6 +33,7 @@ enum {
 bool NX_SendFoldStatus(uint8_t status);
 void NX_SendAngle(const fp32 q[4]);
 bool NX_GetScanRequest(const nx_ctrl_t* nx_ctrl, bool* scan);
+bool NX_IsAimCommandFresh(const nx_ctrl_t* nx_ctrl);
 nx_ctrl_t *Get_NX_Ctrl_Instance(void);
 
 #endif //STANDARD_ROBOT_C_NX_H

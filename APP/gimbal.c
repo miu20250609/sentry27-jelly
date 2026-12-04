@@ -4,7 +4,7 @@
 #include "can.h"
 #include <math.h>
 
-const pid_config yaw_pid_config = {.mode = PID_POSITION, .kp = 13.0f, .ki = 0.0f, .kd = 0.0f, .max_out = GIMBAL_ROTATE_SPEED_MAX, .max_iout = 0.0f,
+const pid_config yaw_pid_config = {.mode = PID_POSITION, .kp = 8.0f, .ki = 0.0f, .kd = 0.0f, .max_out = GIMBAL_ROTATE_SPEED_MAX, .max_iout = 0.0f,
     .out_limit_delta_P = 1000.0f, .out_limit_delta_N = 4000.0f, .deadzone = 0.0f};
 // 与电调量程一致；初始化和云台控制共用此配置。
 const j4310_config_t gimbal_small_pitch_motor_config = {
@@ -237,9 +237,31 @@ void Gimbal_Task(const void* argument)
         osDelay(1);
         // if (!gimbal_check_game_start(&gimbal)) continue;
         gimbal_switch_controller(&gimbal);
+        if (NX_IsAimCommandFresh(gimbal.nx_ctrl))
+            gimbal.ctrl.nx_timeout = 0U;
+        else if (!gimbal.ctrl.nx_timeout)
+        {
+            gimbal.ctrl.nx_timeout = 1U;
+            gimbal.ctrl.target_yaw = gimbal.angle.yaw_deg;
+            gimbal.ctrl.target_pitch = gimbal.angle.pitch_deg;
+            PID_clear(&gimbal.ctrl.yaw_ctrl.pid);
+            PID_clear(&gimbal.ctrl.yaw_ctrl.speed_pid);
+            PID_clear(&gimbal.ctrl.pitch_ctrl.pid);
+        }
         nuc_fold_cmd_t request;
         const bool request_valid = NUC_GetFoldCommand(&request);
-        gimbal.fold.requested = request_valid && request.fold;
+        const bool upc = gimbal.ctrl.gimbal_controller == GIMBAL_UPC;
+        if (upc)
+        {
+            gimbal.fold.requested = request_valid && request.fold;
+            if (request_valid)
+                gimbal.fold.upright_requested = !request.fold;
+        }
+        else
+        {
+            gimbal.fold.requested = gimbal.rc->rc_data.s2 == RC_SW_DOWN;
+            gimbal.fold.upright_requested = gimbal.rc->rc_data.s2 == RC_SW_UP;
+        }
         if (gimbal.fold.requested)
             gimbal.fold.inhibited = 1U;
         if (!gimbal.fold.requested)
@@ -281,13 +303,16 @@ void Gimbal_Task(const void* argument)
             gimbal_debug(&gimbal);
 #endif
 
-        gimbal_update_big_pitch(&gimbal, request_valid);
-        if (request_valid)
-            gimbal.fold.upright_requested = !gimbal.fold.requested;
+        const bool request_active = upc ? request_valid :
+            gimbal.rc->rc_data.s2 == RC_SW_DOWN || gimbal.rc->rc_data.s2 == RC_SW_UP;
+        gimbal_update_big_pitch(&gimbal, request_active);
         if (gimbal.fold.requested)
             gimbal.fold.process_active = true;
         else if (gimbal.fold.upright_requested && gimbal.big_pitch.confirmed_pose == BIG_PITCH_POSE_UPRIGHT)
+        {
             gimbal.fold.process_active = false;
+            gimbal.fold.inhibited = 0U;
+        }
         gimbal_report_fold(&gimbal);
         ctrl_loop++;
         if (ctrl_loop > 3000) ctrl_loop = 0;
@@ -340,19 +365,27 @@ static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr)
             if (accept_pitch)
                 gimbal_ptr->ctrl.target_pitch += (fp32)gimbal_ptr->rc->rc_data.ch1 * SMALL_GIMBAL_ANGLE_DELTA_MAX / RC_VAL_MAX;
         }
-        gimbal_ptr->ctrl.fire = gimbal_ptr->rc->rc_data.roll > (RC_CH_VALUE_MAX - RC_CH_VALUE_OFFSET) / 2 ? 1 : 0;
-        gimbal_ptr->ctrl.open_friction = (gimbal_ptr->rc->rc_data.s2 == 2) ? 1 : 0;
+        gimbal_ptr->ctrl.fire = gimbal_ptr->rc->rc_data.ch3 < -RC_VAL_MAX * 0.8f ? 1 : 0;
+        gimbal_ptr->ctrl.open_friction = gimbal_ptr->ctrl.fire;
     }
     else if (gimbal_ptr->ctrl.gimbal_controller == GIMBAL_UPC)
     {
-        if (accept_target)
+        if (accept_target && !gimbal_ptr->ctrl.nx_timeout)
         {
             gimbal_ptr->ctrl.target_yaw = gimbal_ptr->nx_ctrl->target_yaw;
             if (accept_pitch)
                 gimbal_ptr->ctrl.target_pitch = gimbal_ptr->nx_ctrl->target_pitch;
         }
-        gimbal_ptr->ctrl.fire = gimbal_ptr->nx_ctrl->fire;
-        gimbal_ptr->ctrl.open_friction = (gimbal_ptr->rc->rc_data.s2 == 2) ? 1 : 0; //测试完改为等于fire
+        if (!gimbal_ptr->ctrl.nx_timeout)
+        {
+            gimbal_ptr->ctrl.fire = gimbal_ptr->nx_ctrl->fire;
+            gimbal_ptr->ctrl.open_friction = gimbal_ptr->ctrl.fire;
+        }
+        else
+        {
+            gimbal_ptr->ctrl.fire = 0;
+            gimbal_ptr->ctrl.open_friction = 0;
+        }
     }
     else
     {
@@ -382,44 +415,49 @@ static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr)
     }
 }
 
-static bool gimbal_fold_pose(gimbal_t* g, const SensorDataPacket* sample, bool fresh)
+static void gimbal_fold_pose(gimbal_t* g, const SensorDataPacket* sample, bool fresh)
 {
     SensorDataPacket base;
     uint32_t base_time;
     const uint32_t now = HAL_GetTick();
-    bool valid = fresh && HI12_GetInstanceData(g->base_hi12, &base, &base_time) &&
-                 (uint32_t)(now - base_time) < HI12_TIMEOUT_MS && isfinite(base.yaw);
-    bool aligned = false;
-    if (valid)
+    const bool valid = fresh && HI12_GetInstanceData(g->base_hi12, &base, &base_time) &&
+                       (uint32_t)(now - base_time) < HI12_TIMEOUT_MS && isfinite(base.yaw);
+    if (!valid)
     {
-        g->fold.base_yaw = base.yaw;
-        const fp32 pitch = HI12_PITCH_SIGN * sample->pitch - HI12_PITCH_OFFSET;
-        const fp32 relative = theta_format(HI12_YAW_SIGN * sample->yaw - HI12_YAW_OFFSET - base.yaw);
-        if (!g->fold.reference_valid && (!g->fold.reference_pending ||
-            fabsf(pitch - g->fold.reference_pitch) > park_tolerance_deg ||
-            fabsf(theta_format(relative - g->fold.reference_relative_yaw)) > park_tolerance_deg))
-        {
-            g->fold.reference_since = now;
-            g->fold.reference_pending = 1U;
-            g->fold.reference_pitch = pitch;
-            g->fold.reference_relative_yaw = relative;
-        }
-        if (now - g->fold.reference_since >= park_settle_ms)
-            g->fold.reference_valid = 1U;
-        aligned = g->fold.reference_valid && g->fold.requested &&
-                  g->ctrl.pitch_ctrl.feedback_valid && g->ctrl.pitch_ctrl.control_active &&
-                  g->ctrl.pitch_ctrl.measure.status == 1U &&
-                  (g->ctrl.gimbal_controller == GIMBAL_RC || g->ctrl.gimbal_controller == GIMBAL_UPC) &&
-                  fabsf(pitch - g->fold.reference_pitch) <= park_tolerance_deg &&
-                  fabsf(theta_format(relative - g->fold.reference_relative_yaw)) <= park_tolerance_deg;
-    }
-    else
         g->fold.reference_pending = 0U;
+        g->fold.aligned_pending = 0U;
+        g->fold.parked = 0U;
+        return;
+    }
+
+    g->fold.base_yaw = base.yaw;
+    const fp32 pitch = HI12_PITCH_SIGN * sample->pitch - HI12_PITCH_OFFSET;
+    const fp32 relative = theta_format(HI12_YAW_SIGN * sample->yaw - HI12_YAW_OFFSET - base.yaw);
+    const fp32 joint_pitch = g->ctrl.encoder_pitch;
+    const fp32 joint_yaw = g->ctrl.encoder_yaw;
+    if (!g->fold.reference_valid && (!g->fold.reference_pending ||
+        fabsf(theta_format(joint_yaw - g->fold.reference_encoder_yaw)) > park_tolerance_deg ||
+        fabsf(theta_format(joint_pitch - g->fold.reference_encoder_pitch)) > park_tolerance_deg))
+    {
+        g->fold.reference_since = now;
+        g->fold.reference_pending = 1U;
+        g->fold.reference_pitch = pitch;
+        g->fold.reference_relative_yaw = relative;
+        g->fold.reference_encoder_pitch = joint_pitch;
+        g->fold.reference_encoder_yaw = joint_yaw;
+    }
+    if (now - g->fold.reference_since >= park_settle_ms)
+        g->fold.reference_valid = 1U;
+    const bool aligned = g->fold.reference_valid && g->fold.requested &&
+                         g->ctrl.pitch_ctrl.feedback_valid && g->ctrl.pitch_ctrl.control_active &&
+                         g->ctrl.pitch_ctrl.measure.status == 1U &&
+                         (g->ctrl.gimbal_controller == GIMBAL_RC || g->ctrl.gimbal_controller == GIMBAL_UPC) &&
+                         fabsf(theta_format(joint_yaw - g->fold.reference_encoder_yaw)) <= park_tolerance_deg &&
+                         fabsf(theta_format(joint_pitch - g->fold.reference_encoder_pitch)) <= park_tolerance_deg;
     if (aligned && !g->fold.aligned_pending)
         g->fold.aligned_since = now;
     g->fold.aligned_pending = aligned;
     g->fold.parked = aligned && now - g->fold.aligned_since >= park_settle_ms;
-    return valid && g->fold.reference_valid && g->fold.requested;
 }
 
 static void gimbal_calc_current_angle(gimbal_t* gimbal_ptr)
@@ -434,7 +472,7 @@ static void gimbal_calc_current_angle(gimbal_t* gimbal_ptr)
                        (uint32_t)(HAL_GetTick() - update_time) < HI12_TIMEOUT_MS &&
                        isfinite(sample.pitch) && isfinite(sample.yaw);
     if (gimbal_ptr->fold.inhibited)
-        fresh = gimbal_fold_pose(gimbal_ptr, &sample, fresh);
+        gimbal_fold_pose(gimbal_ptr, &sample, fresh);
     const Gimbal_Feedback feedback = fresh ? GIMBAL_FEEDBACK_HI12 : GIMBAL_FEEDBACK_ENCODER_HOLD;
     if (fresh)
     {
@@ -658,7 +696,7 @@ static void gimbal_send_rotate_cmd(gimbal_t* gimbal_ptr)
 {
     // 小 yaw 保留原 0x2FF 第二槽；旧小 pitch 槽不再输出电压。
     int16_t gm6020_v[4] = {0, (int16_t)gimbal_ptr->ctrl.yaw_ctrl.out, 0, 0};
-    if (gimbal_ptr->fold.inhibited && gimbal_ptr->ctrl.gimbal_controller != GIMBAL_RC &&
+    if (gimbal_ptr->ctrl.gimbal_controller != GIMBAL_RC &&
         gimbal_ptr->ctrl.gimbal_controller != GIMBAL_UPC)
         gm6020_v[1] = 0;
     gm6020_ctrl_voltage(gimbal_ptr->yaw_motor, gm6020_v);

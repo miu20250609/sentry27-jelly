@@ -55,7 +55,7 @@
 
 //#define USE_CBOARD_IMU
 #ifndef CHASSIS
-//#define CHASSIS
+#define CHASSIS
 #endif
 //#define GIMBAL
 #ifndef OMNI

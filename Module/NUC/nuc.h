@@ -35,6 +35,7 @@ typedef struct
     fp32 vx, vy, vw;
     fp32 gimbal_yaw;//这里的是大yaw，雷达只管大yaw电机
     uint32_t gimbal_yaw_sequence;
+    uint32_t gimbal_yaw_update_time;
     uint8_t gimbal_yaw_received;
     uint8_t chassis_spin;
     uint8_t use_cap;

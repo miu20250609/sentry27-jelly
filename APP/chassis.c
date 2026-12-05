@@ -67,7 +67,7 @@ static void chassis_pid_init(chassis_t* chassis_ptr);
 static uint8_t chassis_check_game_start(const chassis_t* chassis_ptr);
 static void chassis_switch_controller(chassis_t* chassis_ptr);
 static void chassis_calc_move_speed(chassis_t* chassis_ptr, const nuc_chassis_cmd_t* nuc_cmd);
-static void chassis_calc_rotate_angle(chassis_t* chassis_ptr, const nuc_chassis_cmd_t* nuc_cmd);
+static void chassis_calc_rotate_angle(chassis_t* chassis_ptr);
 static void chassis_update_big_yaw_feedback(chassis_t* chassis_ptr);
 static void chassis_calc_angle(chassis_t* chassis_ptr);
 static void chassis_calc_wheelmotor_speed(chassis_t* chassis_ptr, bool nuc_stop);
@@ -137,7 +137,7 @@ void Chassis_Task(const void* argument)
             chassis_switch_controller(&chassis);        // 切换控制源（遥控/上位机等）
             chassis_update_big_yaw_feedback(&chassis);
             chassis_calc_angle(&chassis);
-            chassis_calc_rotate_angle(&chassis, nuc_cmd);
+            chassis_calc_rotate_angle(&chassis);
             chassis_calc_gimbalmotor_angle(&chassis);   // 解算航向云台角度环
             chassis_calc_gimbalmotor_pidout(&chassis);  // 计算云台控制PID输出
             chassis_send_gimbalmotor_cmd(&chassis);     // 下发大 yaw 速度指令
@@ -252,7 +252,7 @@ static void chassis_calc_move_speed(chassis_t* chassis_ptr, const nuc_chassis_cm
 /**
  * @brief 解算云台旋转的给定角度
  */
-static void chassis_calc_rotate_angle(chassis_t* chassis_ptr, const nuc_chassis_cmd_t* nuc_cmd)
+static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
 {
     fp32 nuc_yaw = 0.0f;
     uint32_t sequence = 0;
@@ -285,18 +285,20 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr, const nuc_chassis_
     else if (chassis_ptr->ctrl.chassis_controller == CHASSIS_UPC)
     {
         chassis_ptr->ctrl.gimbal_shutdown_flag = 0;
-        chassis_ptr->ctrl.gimbal_scan = scan;
-        if (scan)
-        {
-            chassis_ptr->ctrl.given_gimbal_l_yaw += GIMBAL_ANGLE_DELTA_MAX;
-            // 扫描期间收到的角度不在退出扫描后重放，上位机负责协调控制权。
-            if (received)
-                chassis_ptr->ctrl.gimbal_yaw_sequence = sequence;
-        }
-        else if (nuc_cmd != NULL && received && sequence != chassis_ptr->ctrl.gimbal_yaw_sequence)
+        if (received && sequence != chassis_ptr->ctrl.gimbal_yaw_sequence)
         {
             chassis_ptr->ctrl.given_gimbal_l_yaw = nuc_yaw;
             chassis_ptr->ctrl.gimbal_yaw_sequence = sequence;
+            chassis_ptr->ctrl.gimbal_scan = 0;
+        }
+        else if (scan)
+        {
+            chassis_ptr->ctrl.gimbal_scan = 1;
+            chassis_ptr->ctrl.given_gimbal_l_yaw += GIMBAL_ANGLE_DELTA_MAX;
+        }
+        else
+        {
+            chassis_ptr->ctrl.gimbal_scan = 0;
         }
         return;
     }

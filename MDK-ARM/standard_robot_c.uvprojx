@@ -908,11 +908,6 @@
               <FilePath>..\Module\DBUS\dbus.c</FilePath>
             </File>
             <File>
-              <FileName>aux_actuator.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Module\AuxAct\aux_actuator.c</FilePath>
-            </File>
-            <File>
               <FileName>hi12.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Module\IMU\HI12\hi12.c</FilePath>
@@ -1021,6 +1016,11 @@
               <FileName>j4340.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Module\motor\DAMIAO\DM4340\j4340.c</FilePath>
+            </File>
+            <File>
+              <FileName>aux_actuator.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Module\AuxAct\aux_actuator.c</FilePath>
             </File>
           </Files>
         </Group>

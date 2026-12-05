@@ -908,6 +908,11 @@
               <FilePath>..\Module\DBUS\dbus.c</FilePath>
             </File>
             <File>
+              <FileName>aux_actuator.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Module\AuxAct\aux_actuator.c</FilePath>
+            </File>
+            <File>
               <FileName>hi12.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Module\IMU\HI12\hi12.c</FilePath>

@@ -56,6 +56,7 @@ static const struct {
     .feedback_timeout_ms = 200U,
     .service_period_ms = 100U
 };
+static const fp32 big_yaw_scan_speed_rad_s = 0.6981317f; // 40°/s
 chassis_t chassis;
 
 // ---------- 内部静态函数声明 ----------
@@ -257,8 +258,8 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
     fp32 nuc_yaw = 0.0f;
     uint32_t sequence = 0;
     const bool received = NUC_GetGimbalCommand(&nuc_yaw, &sequence);
-    bool scan = false;
-    NX_GetScanRequest(chassis_ptr->nx_ctrl, &scan);
+    nx_motion_cmd_t motion;
+    const bool scan = NX_GetMotionCommand(chassis_ptr->nx_ctrl, &motion) && motion.scan;
 
     big_yaw_ctrl_t *yaw = &chassis_ptr->ctrl.big_yaw_controller;
     if (!yaw->angle_ready || !yaw->control_active ||
@@ -278,6 +279,8 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
     if (chassis_ptr->ctrl.chassis_controller == CHASSIS_RC)
     {
         chassis_ptr->ctrl.gimbal_shutdown_flag = 0;
+        if (chassis_ptr->ctrl.gimbal_scan)
+            chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
         chassis_ptr->ctrl.gimbal_scan = 0;
         const fp32 yaw_delta = (fp32)chassis_ptr->rc->rc_data.ch0 * GIMBAL_ANGLE_DELTA_MAX / RC_VAL_MAX;
         chassis_ptr->ctrl.given_gimbal_l_yaw += yaw_delta;
@@ -285,6 +288,7 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
     else if (chassis_ptr->ctrl.chassis_controller == CHASSIS_UPC)
     {
         chassis_ptr->ctrl.gimbal_shutdown_flag = 0;
+        const bool was_scanning = chassis_ptr->ctrl.gimbal_scan;
         if (received && sequence != chassis_ptr->ctrl.gimbal_yaw_sequence)
         {
             chassis_ptr->ctrl.given_gimbal_l_yaw = nuc_yaw;
@@ -293,8 +297,9 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
         }
         else if (scan)
         {
+            if (!was_scanning)
+                chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
             chassis_ptr->ctrl.gimbal_scan = 1;
-            chassis_ptr->ctrl.given_gimbal_l_yaw += GIMBAL_ANGLE_DELTA_MAX;
         }
         else
         {
@@ -449,6 +454,12 @@ static void chassis_calc_gimbalmotor_pidout(chassis_t* chassis_ptr)
         !ctrl->control_active || ctrl->measure.status != 1U)
     {
         PID_clear(&ctrl->pid);
+        return;
+    }
+    if (chassis_ptr->ctrl.gimbal_scan)
+    {
+        PID_clear(&ctrl->pid);
+        ctrl->out = big_yaw_scan_speed_rad_s;
         return;
     }
     PID_calc(&ctrl->pid, ctrl->cur_angle, ctrl->given_angle);

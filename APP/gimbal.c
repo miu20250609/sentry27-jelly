@@ -2,6 +2,7 @@
 #include "NUC/nuc.h"
 #include "usart.h"
 #include "can.h"
+#include "AuxAct/aux_actuator.h"
 #include <math.h>
 
 const pid_config yaw_pid_config = {.mode = PID_POSITION, .kp = 8.0f, .ki = 0.0f, .kd = 0.0f, .max_out = GIMBAL_ROTATE_SPEED_MAX, .max_iout = 0.0f,
@@ -38,10 +39,8 @@ static const struct {
 
 const pid_config gimbal_speed_pid_config = {.mode = PID_POSITION, .kp = 100.0f, .ki = 0.0f, .kd = 0.0f, .max_out = 25000.0f, .max_iout = 3000.0f,
     .out_limit_delta_P = 1000.0f, .out_limit_delta_N = 4000.0f, .deadzone = 0.0f};
-const pid_config friction_pid_config = {.mode = PID_POSITION, .kp = 3.0f, .ki = 0.0f, .kd = 1.0f, .max_out = 16000.0f, .max_iout = 3000.0f,
-    .out_limit_delta_P = 1000.0f, .out_limit_delta_N = 4000.0f, .deadzone = 0.0f};
-const pid_config trigger_pid_config = {.mode = PID_POSITION, .kp = 8.0f, .ki = 0.0f, .kd = 0.0f, .max_out = 16000.0f, .max_iout = 3000.0f,
-    .out_limit_delta_P = 1000.0f, .out_limit_delta_N = 4000.0f, .deadzone = 0.0f};
+static const fp32 scan_pitch_limit_deg = PITCH_LIMIT - 2.0f;
+static const fp32 scan_pitch_turn_tolerance_deg = 0.5f;
 
 // 台架初值，装车后按避让间隙和负载端重复定位误差复核。
 static const fp32 park_tolerance_deg = 1.0f;
@@ -68,14 +67,9 @@ gimbal_t gimbal;
 static void gimbal_pid_init(gimbal_t* gimbal_ptr);
 static uint8_t gimbal_check_game_start(const gimbal_t* gimbal_ptr) __attribute__((unused));
 static void gimbal_switch_controller(gimbal_t* gimbal_ptr);
-static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr);
+static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr, const nx_motion_cmd_t* motion);
 static void gimbal_calc_current_angle(gimbal_t* gimbal_ptr);
-static void gimbal_fire_confirm(gimbal_t* gimbal_ptr);
 static void gimbal_calc_rotate_pidout(gimbal_t* gimbal_ptr);
-static void gimbal_calc_friction_pidout(gimbal_t* gimbal_ptr);
-static void gimbal_calc_trigger_pidout(gimbal_t* gimbal_ptr);
-static void gimbal_send_friction_cmd(const gimbal_t* gimbal_ptr);
-static void gimbal_send_trigger_cmd(const gimbal_t* gimbal_ptr);
 static void gimbal_send_rotate_cmd(gimbal_t* gimbal_ptr);
 static void gimbal_update_pitch_feedback(gimbal_t* gimbal_ptr);
 static void gimbal_calc_pitch_pidout(gimbal_t* gimbal_ptr);
@@ -90,6 +84,7 @@ void Gimbal_Init(gimbal_t* gimbal_ptr)
 {
     memset(gimbal_ptr, 0, sizeof(gimbal_t));
 
+    gimbal_ptr->ctrl.scan_pitch_up = true;
     gimbal_ptr->fold.inhibited = 1U;
     gimbal_ptr->fold.process_active = true;
     gimbal_ptr->fold.last_reported = 0xffU;
@@ -107,9 +102,6 @@ void Gimbal_Init(gimbal_t* gimbal_ptr)
         gimbal_small_pitch_motor_config.motor_id);
     gimbal_ptr->ctrl.pitch_ctrl.last_service_time = HAL_GetTick() - small_pitch_control_config.service_period_ms;
     gimbal_ptr->ctrl.pitch_ctrl.encoder_zero_rad = small_pitch_control_config.encoder_zero_rad;
-    gimbal_ptr->trigger_motor = Get_M2006_Ptr(M2006_TX_2);
-    gimbal_ptr->friction_motor = Get_M3508_Ptr(M3508_TX_1);
-
 #if GIMBAL_VOFA_PORT != VOFA_PORT_OFF
     gimbal_ptr->vofa = Get_Vofa_Ptr();
 #endif
@@ -232,17 +224,6 @@ void Gimbal_Task(const void* argument)
         osDelay(1);
         // if (!gimbal_check_game_start(&gimbal)) continue;
         gimbal_switch_controller(&gimbal);
-        if (NX_IsAimCommandFresh(gimbal.nx_ctrl))
-            gimbal.ctrl.nx_timeout = 0U;
-        else if (!gimbal.ctrl.nx_timeout)
-        {
-            gimbal.ctrl.nx_timeout = 1U;
-            gimbal.ctrl.target_yaw = gimbal.angle.yaw_deg;
-            gimbal.ctrl.target_pitch = gimbal.angle.pitch_deg;
-            PID_clear(&gimbal.ctrl.yaw_ctrl.pid);
-            PID_clear(&gimbal.ctrl.yaw_ctrl.speed_pid);
-            PID_clear(&gimbal.ctrl.pitch_ctrl.pid);
-        }
         nuc_fold_cmd_t request;
         const bool request_valid = NUC_GetFoldCommand(&request);
         const bool upc = gimbal.ctrl.gimbal_controller == GIMBAL_UPC;
@@ -264,31 +245,34 @@ void Gimbal_Task(const void* argument)
             gimbal.fold.parked = 0U;
             gimbal.fold.aligned_pending = 0U;
         }
-        if (gimbal.fold.inhibited)
-        {
-            gimbal.ctrl.fire = 0U;
-            gimbal.ctrl.open_friction = 0U;
-            gimbal.ctrl.friction_ready = 0U;
-        }
         if (ctrl_loop % 3 == 0) // 控制循环 300Hz左右
         {
             gimbal_calc_current_angle(&gimbal);
-            gimbal_calc_target_angle(&gimbal);
+            nx_motion_cmd_t command;
+            const nx_motion_cmd_t* motion = NX_GetMotionCommand(gimbal.nx_ctrl, &command) ? &command : NULL;
+            if (upc && motion == NULL && !gimbal.ctrl.nx_timeout)
+            {
+                gimbal.ctrl.target_yaw = gimbal.angle.yaw_deg;
+                gimbal.ctrl.target_pitch = gimbal.angle.pitch_deg;
+                PID_clear(&gimbal.ctrl.yaw_ctrl.pid);
+                PID_clear(&gimbal.ctrl.yaw_ctrl.speed_pid);
+                PID_clear(&gimbal.ctrl.pitch_ctrl.pid);
+            }
+            gimbal.ctrl.nx_timeout = upc && motion == NULL;
+            gimbal_calc_target_angle(&gimbal, motion);
             gimbal_calc_rotate_pidout(&gimbal);
             gimbal_send_rotate_cmd(&gimbal);
         }
+#if AUX_ACTUATOR_ENABLE
         else if (ctrl_loop % 3 == 1)
         {
-            gimbal_calc_friction_pidout(&gimbal);
-            gimbal_send_friction_cmd(&gimbal);
+            AUX_WheelTask();
         }
         else
         {
-            gimbal_fire_confirm(&gimbal);
-            gimbal_calc_trigger_pidout(&gimbal);
-            gimbal_send_trigger_cmd(&gimbal);
+            AUX_FeedTask();
         }
-
+#endif
         if (ctrl_loop % 5 == 0) // 通信循环 200Hz左右
             gimbal_send_rc(&gimbal);
         else if (ctrl_loop % 5 == 1)
@@ -319,9 +303,6 @@ static void gimbal_pid_init(gimbal_t* gimbal_ptr)
     PID_init(&gimbal_ptr->ctrl.yaw_ctrl.pid, yaw_pid_config);
     PID_init(&gimbal_ptr->ctrl.yaw_ctrl.speed_pid, gimbal_speed_pid_config);
     PID_init(&gimbal_ptr->ctrl.pitch_ctrl.pid, pitch_pid_config);
-    PID_init(&gimbal_ptr->ctrl.friction_ctrl[0].pid, friction_pid_config);
-    PID_init(&gimbal_ptr->ctrl.friction_ctrl[1].pid, friction_pid_config);
-    PID_init(&gimbal_ptr->ctrl.trigger_ctrl.pid, trigger_pid_config);
 }
 
 static uint8_t gimbal_check_game_start(const gimbal_t* gimbal_ptr)
@@ -334,13 +315,20 @@ static void gimbal_switch_controller(gimbal_t* gimbal_ptr)
     gimbal_ptr->ctrl.gimbal_controller = gimbal_ptr->rc->rc_data.s1;
 }
 
-static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr)
+static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr, const nx_motion_cmd_t* motion)
 {
     const bool accept_target = gimbal_ptr->ctrl.feedback == GIMBAL_FEEDBACK_HI12 &&
                                !gimbal_ptr->ctrl.feedback_changed;
     const small_pitch_ctrl_t* pitch = &gimbal_ptr->ctrl.pitch_ctrl;
     const bool accept_pitch = accept_target && pitch->feedback_valid &&
                               pitch->control_active && !pitch->feedback_changed;
+    const bool scan = gimbal_ptr->ctrl.gimbal_controller == GIMBAL_UPC &&
+                      !gimbal_ptr->fold.inhibited && motion != NULL && motion->scan;
+    if (!scan)
+        gimbal_ptr->ctrl.scan_pitch_up = true;
+#if AUX_ACTUATOR_ENABLE
+    AUX_SetRequest(false);
+#endif
     if (!pitch->control_active || pitch->feedback_changed)
         gimbal_ptr->ctrl.target_pitch = gimbal_ptr->angle.pitch_deg;
     if (gimbal_ptr->fold.inhibited)
@@ -360,32 +348,43 @@ static void gimbal_calc_target_angle(gimbal_t* gimbal_ptr)
             if (accept_pitch)
                 gimbal_ptr->ctrl.target_pitch += (fp32)gimbal_ptr->rc->rc_data.ch1 * SMALL_GIMBAL_ANGLE_DELTA_MAX / RC_VAL_MAX;
         }
-        gimbal_ptr->ctrl.fire = gimbal_ptr->rc->rc_data.ch3 < -RC_VAL_MAX * 0.8f ? 1 : 0;
-        gimbal_ptr->ctrl.open_friction = gimbal_ptr->ctrl.fire;
+#if AUX_ACTUATOR_ENABLE
+        AUX_SetRequest(gimbal_ptr->rc->rc_data.ch3 < -RC_VAL_MAX * 0.8f);
+#endif
+    }
+    else if (scan)
+    {
+        if (accept_target && gimbal_ptr->ctrl.yaw_ctrl.encoder_ready)
+        {
+            // 小 yaw 固定在上电关节角，随基座旋转时保持两云台的相对航向。
+            const fp32 relative_error = theta_format(gimbal_ptr->ctrl.boot_encoder_yaw -
+                                                      gimbal_ptr->ctrl.encoder_yaw);
+            gimbal_ptr->ctrl.target_yaw = theta_format(gimbal_ptr->angle.yaw_deg + relative_error);
+        }
+        if (accept_pitch)
+        {
+            const fp32 joint = gimbal_ptr->ctrl.encoder_pitch;
+            const fp32 turn = scan_pitch_limit_deg - scan_pitch_turn_tolerance_deg;
+            if (joint >= turn)
+                gimbal_ptr->ctrl.scan_pitch_up = false;
+            else if (joint <= -turn)
+                gimbal_ptr->ctrl.scan_pitch_up = true;
+            const fp32 endpoint = gimbal_ptr->ctrl.scan_pitch_up ? scan_pitch_limit_deg : -scan_pitch_limit_deg;
+            gimbal_ptr->ctrl.target_pitch = gimbal_ptr->angle.pitch_deg + (endpoint - joint);
+        }
     }
     else if (gimbal_ptr->ctrl.gimbal_controller == GIMBAL_UPC)
     {
-        if (accept_target && !gimbal_ptr->ctrl.nx_timeout)
-        {
-            gimbal_ptr->ctrl.target_yaw = gimbal_ptr->nx_ctrl->target_yaw;
-            if (accept_pitch)
-                gimbal_ptr->ctrl.target_pitch = gimbal_ptr->nx_ctrl->target_pitch;
-        }
-        if (!gimbal_ptr->ctrl.nx_timeout)
-        {
-            gimbal_ptr->ctrl.fire = gimbal_ptr->nx_ctrl->fire;
-            gimbal_ptr->ctrl.open_friction = gimbal_ptr->ctrl.fire;
-        }
-        else
-        {
-            gimbal_ptr->ctrl.fire = 0;
-            gimbal_ptr->ctrl.open_friction = 0;
-        }
+        if (accept_target && motion != NULL)
+            gimbal_ptr->ctrl.target_yaw = motion->target_yaw;
+        if (accept_pitch && motion != NULL)
+            gimbal_ptr->ctrl.target_pitch = motion->target_pitch;
+#if AUX_ACTUATOR_ENABLE
+        AUX_SetRequest(motion != NULL && motion->actuate);
+#endif
     }
     else
     {
-        gimbal_ptr->ctrl.fire = 0;
-        gimbal_ptr->ctrl.open_friction = 0;
         gimbal_ptr->ctrl.target_pitch = gimbal_ptr->angle.pitch_deg;
     }
     if (gimbal_ptr->ctrl.feedback == GIMBAL_FEEDBACK_HI12)
@@ -497,6 +496,7 @@ static void gimbal_calc_current_angle(gimbal_t* gimbal_ptr)
     }
     if (!ctrl->yaw_ctrl.encoder_ready && gimbal_ptr->yaw_motor->ecd[1].updated)
     {
+        ctrl->boot_encoder_yaw = ctrl->encoder_yaw;
         ctrl->yaw_ctrl.encoder_ready = 1U;
         ctrl->target_yaw = gimbal_ptr->angle.yaw_deg;
         PID_clear(&ctrl->yaw_ctrl.pid);
@@ -625,17 +625,6 @@ static void gimbal_send_pitch_cmd(gimbal_t* gimbal_ptr)
         PID_clear(&pitch->pid);
 }
 
-static void gimbal_fire_confirm(gimbal_t* gimbal_ptr)
-{
-    gimbal_ptr->ctrl.friction_ready = 1;
-    if (!(gimbal_ptr->ctrl.open_friction
-        && gimbal_ptr->friction_motor->ecd[0].speed > FRICTION_READY_SPEED
-        && gimbal_ptr->friction_motor->ecd[1].speed < -FRICTION_READY_SPEED ))
-        gimbal_ptr->ctrl.friction_ready = 0;
-    // if (!(gimbal_ptr->cboard_gimbal.bullet_allow > 0 && gimbal_ptr->cboard_gimbal.shoot_heat < 140))
-    //     gimbal_ptr->ctrl.friction_ready = 0;
-}
-
 static void gimbal_calc_rotate_pidout(gimbal_t* gimbal_ptr)
 {
     angle_ctrl_t* yaw = &gimbal_ptr->ctrl.yaw_ctrl;
@@ -660,33 +649,6 @@ static void gimbal_calc_rotate_pidout(gimbal_t* gimbal_ptr)
     gimbal_calc_pitch_pidout(gimbal_ptr);
 }
 
-static void gimbal_calc_friction_pidout(gimbal_t* gimbal_ptr)
-{
-    gimbal_ptr->ctrl.friction_ctrl[0].given_speed = (gimbal_ptr->ctrl.open_friction) ? FRICTION_SPEED_MAX : 0;
-    gimbal_ptr->ctrl.friction_ctrl[1].given_speed = (gimbal_ptr->ctrl.open_friction) ? -FRICTION_SPEED_MAX : 0;
-
-    PID_calc(&gimbal_ptr->ctrl.friction_ctrl[0].pid, gimbal_ptr->friction_motor->ecd[0].speed, gimbal_ptr->ctrl.friction_ctrl[0].given_speed);
-    PID_calc(&gimbal_ptr->ctrl.friction_ctrl[1].pid, gimbal_ptr->friction_motor->ecd[1].speed, gimbal_ptr->ctrl.friction_ctrl[1].given_speed);
-
-    gimbal_ptr->ctrl.friction_ctrl[0].out = gimbal_ptr->ctrl.friction_ctrl[0].pid.out[0];
-    gimbal_ptr->ctrl.friction_ctrl[1].out = gimbal_ptr->ctrl.friction_ctrl[1].pid.out[0];
-}
-static void gimbal_calc_trigger_pidout(gimbal_t* gimbal_ptr)
-{
-    gimbal_ptr->ctrl.trigger_ctrl.given_speed = (gimbal_ptr->ctrl.fire && gimbal_ptr->ctrl.friction_ready) ? TRIGGER_SPEED_MAX : 0;
-    PID_calc(&gimbal_ptr->ctrl.trigger_ctrl.pid, gimbal_ptr->trigger_motor->ecd[0].speed, gimbal_ptr->ctrl.trigger_ctrl.given_speed);
-    gimbal_ptr->ctrl.trigger_ctrl.out = gimbal_ptr->ctrl.trigger_ctrl.pid.out[0];
-}
-
-static void gimbal_send_friction_cmd(const gimbal_t* gimbal_ptr)
-{
-    int16_t m3508_iq[4];
-    m3508_iq[0] = (int16_t)gimbal_ptr->ctrl.friction_ctrl[0].out;
-    m3508_iq[1] = (int16_t)gimbal_ptr->ctrl.friction_ctrl[1].out;
-    m3508_iq[2] = 0; m3508_iq[3] = 0;
-
-    m3508_ctrl(gimbal_ptr->friction_motor, m3508_iq);
-}
 static void gimbal_send_rotate_cmd(gimbal_t* gimbal_ptr)
 {
     // 小 yaw 保留原 0x2FF 第二槽；旧小 pitch 槽不再输出电压。
@@ -696,16 +658,6 @@ static void gimbal_send_rotate_cmd(gimbal_t* gimbal_ptr)
         gm6020_v[1] = 0;
     gm6020_ctrl_voltage(gimbal_ptr->yaw_motor, gm6020_v);
     gimbal_send_pitch_cmd(gimbal_ptr);
-}
-
-static void gimbal_send_trigger_cmd(const gimbal_t* gimbal_ptr)
-{
-    int16_t m2006_iq[4];
-
-    m2006_iq[0] = (int16_t)gimbal_ptr->ctrl.trigger_ctrl.out;
-    m2006_iq[1] = 0; m2006_iq[2] = 0; m2006_iq[3] = 0;
-
-    m2006_ctrl(gimbal_ptr->trigger_motor, m2006_iq);
 }
 
 static void gimbal_send_rc(const gimbal_t* gimbal_ptr)
@@ -736,8 +688,6 @@ static void gimbal_debug(const gimbal_t* gimbal_ptr)
         gimbal_ptr->angle.yaw_deg,
         gimbal_ptr->ctrl.pitch_ctrl.measure.velocity,
         (fp32)gimbal_ptr->yaw_motor->ecd[1].speed,
-        (fp32)gimbal_ptr->friction_motor->ecd[0].speed,
-        (fp32)gimbal_ptr->trigger_motor->ecd[0].speed,
     };
     if (!gimbal_ptr->vofa->init)
     {

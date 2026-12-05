@@ -51,6 +51,11 @@
 #error "Chassis UART6 VOFA requires NUC control over CAN"
 #endif
 
+// 辅助执行机构模块（轮组与送料电机）：0 不接入，1 接入。
+#ifndef AUX_ACTUATOR_ENABLE
+#define AUX_ACTUATOR_ENABLE 1
+#endif
+
 #ifndef MADE_BY_CMAKE
 
 //#define USE_CBOARD_IMU

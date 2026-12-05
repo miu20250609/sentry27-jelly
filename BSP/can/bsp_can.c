@@ -1,9 +1,11 @@
 #include "bsp_can.h"
 
 #include "can.h"
+#include <stdbool.h>
 #include "string.h"
 
 #define CAN_CALLBACK_ANY_FRAME 0xFFU
+#define CAN_CALLBACK_MIN_SIZE 0x80U
 
 /* 全局CAN实例映射 */
 static CAN_Instance_t can_ins1 = {.init = 0}, can_ins2 = {.init = 0};
@@ -118,6 +120,14 @@ CAN_Status_t BSP_CAN_RegisterStdDataCallback(CAN_Instance_t *can_ins, uint32_t c
     if (data_size > 8)
         return CAN_ERROR_INVALID_PARAM;
     return CAN_RegisterStdCallback(can_ins, can_id, data_size, rxCallback, arg);
+}
+
+CAN_Status_t BSP_CAN_RegisterStdMinDataCallback(CAN_Instance_t *can_ins, uint32_t can_id,
+                                              uint8_t min_size, CAN_RxCallback_t rxCallback, void* arg)
+{
+    if (min_size > 8U)
+        return CAN_ERROR_INVALID_PARAM;
+    return CAN_RegisterStdCallback(can_ins, can_id, CAN_CALLBACK_MIN_SIZE | min_size, rxCallback, arg);
 }
 
 /**
@@ -242,8 +252,10 @@ void BSP_CAN_Rx_IRQHandler(CAN_Instance_t *can_ins)
         if (idpos >= MAX_CAN_FILTERS)
             return;
         const uint8_t data_size = can_ins->callback_data_size[idpos];
-        if (data_size == CAN_CALLBACK_ANY_FRAME ||
-            (rx_header.RTR == CAN_RTR_DATA && rx_header.DLC == data_size))
+        const bool length_matches = (data_size & CAN_CALLBACK_MIN_SIZE) != 0U
+            ? rx_header.DLC >= (data_size & ~CAN_CALLBACK_MIN_SIZE) && rx_header.DLC <= 8U
+            : rx_header.DLC == data_size;
+        if (data_size == CAN_CALLBACK_ANY_FRAME || (rx_header.RTR == CAN_RTR_DATA && length_matches))
             can_ins->rx_callbacks[idpos](rx_data, rxid, can_ins->callback_args[idpos]);
     }
 }

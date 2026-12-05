@@ -55,6 +55,19 @@ def decision(value):
     return struct.pack("<I", number)
 
 
+def yaw_angle(value):
+    try:
+        angle = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("角度须为数值") from None
+    if not math.isfinite(angle):
+        raise ValueError("角度须为有限数值")
+    fixed = int(angle * 100 + math.copysign(0.5, angle))
+    if not -32768 <= fixed <= 32767:
+        raise ValueError("角度须在 −327.68 至 327.67 度之间")
+    return struct.pack("<h", fixed)
+
+
 def chassis(vx, vy, fold, spin, cap):
     speeds = [float(vx), float(vy)]
     if not all(math.isfinite(v) and -32.768 <= v <= 32.767 for v in speeds):

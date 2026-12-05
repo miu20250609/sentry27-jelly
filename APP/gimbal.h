@@ -117,7 +117,7 @@ typedef struct {
     j4340_instance *motor;
     j4340_measure_t measure;
     big_pitch_target_t target;
-    fp32 folded_rad, hold_rad;
+    fp32 hold_rad;
     uint32_t last_service, last_command, settle_start;
     uint32_t last_pose_sample;
     big_pitch_pose_t candidate_pose, confirmed_pose;

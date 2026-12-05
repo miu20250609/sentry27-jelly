@@ -6,8 +6,6 @@
 #include "motor/DJI/GM6020/gm6020.h"
 #include "motor/DAMIAO/DM4310/j4310.h"
 #include "motor/DAMIAO/DM4340/j4340.h"
-#include "motor/DJI/M2006/m2006.h"
-#include "motor/DJI/M3508/m3508.h"
 #include "COMM/CBoard_gimbal.h"
 #include "NX/nx.h"
 #include "DBUS/dbus.h"
@@ -16,9 +14,6 @@
 #include "robot_config.h"
 
 #define SMALL_GIMBAL_ANGLE_DELTA_MAX 0.08f
-#define TRIGGER_SPEED_MAX 1000
-#define FRICTION_SPEED_MAX 5000
-#define FRICTION_READY_SPEED 3000
 #define GIMBAL_ROTATE_SPEED_MAX 320
 #define YAW_LIMIT 30.0f
 #define PITCH_LIMIT 20.0f
@@ -45,20 +40,6 @@ typedef enum
     GIMBAL_UPC = 2, // 上位机控制
     GIMBAL_SHUTDOWN = 1 // 关机状态
 } Gimbal_Controller;
-
-typedef struct
-{
-    pid_t pid;
-    int16_t given_speed;
-    fp32 out; 
-} friction_ctrl_t;
-
-typedef struct
-{
-    pid_t pid; 
-    int16_t given_speed; 
-    fp32 out; 
-} trigger_ctrl_t;
 
 // GM6020 电机控制结构体
 typedef struct
@@ -92,15 +73,12 @@ typedef struct
     fp32 target_yaw;
     fp32 target_pitch;
     fp32 encoder_pitch, encoder_yaw;
+    fp32 boot_encoder_yaw;
     Gimbal_Feedback feedback;
     uint8_t feedback_changed;
-    uint8_t open_friction;
-    uint8_t friction_ready;
-    uint8_t fire;
     uint8_t nx_timeout;
+    bool scan_pitch_up;
 
-    friction_ctrl_t friction_ctrl[2];
-    trigger_ctrl_t trigger_ctrl;
     angle_ctrl_t yaw_ctrl;
     small_pitch_ctrl_t pitch_ctrl;
 } gimbal_ctrl_t;
@@ -139,8 +117,6 @@ typedef struct
     } fold;
     gm6020_instance* yaw_motor;
     j4310_instance* pitch_motor;
-    m2006_instance* trigger_motor;
-    m3508_instance* friction_motor;
 
     angle_t angle;
 

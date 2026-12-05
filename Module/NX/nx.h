@@ -13,11 +13,16 @@ typedef enum
 
 typedef struct
 {
-    CAN_Instance_t* nx_can;
-    uint8_t fire;
-    uint8_t scan;
+    bool scan;
+    bool actuate;
     fp32 target_yaw;
     fp32 target_pitch;
+} nx_motion_cmd_t;
+
+typedef struct
+{
+    CAN_Instance_t* nx_can;
+    nx_motion_cmd_t motion;
     uint32_t update_time;
     uint8_t data_ready;
     uint8_t init;
@@ -32,8 +37,7 @@ enum {
 };
 bool NX_SendFoldStatus(uint8_t status);
 void NX_SendAngle(const fp32 q[4]);
-bool NX_GetScanRequest(const nx_ctrl_t* nx_ctrl, bool* scan);
-bool NX_IsAimCommandFresh(const nx_ctrl_t* nx_ctrl);
+bool NX_GetMotionCommand(const nx_ctrl_t* nx_ctrl, nx_motion_cmd_t* command);
 nx_ctrl_t *Get_NX_Ctrl_Instance(void);
 
 #endif //STANDARD_ROBOT_C_NX_H

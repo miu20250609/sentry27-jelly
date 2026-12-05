@@ -15,7 +15,7 @@
 #include "Referee/referee.h"
 #include "COMM/CBoard_chassis.h"
 
-#define GIMBAL_ANGLE_DELTA_MAX 0.12f//云台扫描模式的小yaw角每周期转过的最大值 单位是°
+#define GIMBAL_ANGLE_DELTA_MAX 0.12f // 遥控大 yaw 每周期最大增量，单位度
 #define CHASSIS_MAX_V 2.0f // 底盘最大线速度 m/s
 #define CHASSIS_MAX_W 1.0f // 底盘最大角速度 rad/s
 

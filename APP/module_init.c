@@ -14,8 +14,8 @@
 #include "COMM/CBoard_gimbal.h"
 #include "dwt/bsp_dwt.h"
 #include "IMU/HI12/hi12.h"
+#include "AuxAct/aux_actuator.h"
 #include "motor/DJI/GM6020/gm6020.h"
-#include "motor/DJI/M2006/m2006.h"
 #include "NX/nx.h"
 #include "Super_Cap/super_cap.h"
 #include "VOFA/vofa.h"
@@ -63,10 +63,11 @@ void Modules_Init(void) {
 #if GIMBAL_VOFA_PORT != VOFA_PORT_UART6
     HI12_Init(&huart6);
 #endif
-    m3508_init(&hcan1, M3508_TX_1, 2);
-    m2006_init(&hcan1, M2006_TX_2, 1);
     gm6020_init(&hcan1, GM6020_TX_2, 2);
     j4310_init(&gimbal_small_pitch_motor_config);
     j4340_init(&gimbal_big_pitch_motor_config);
+#if AUX_ACTUATOR_ENABLE
+    AUX_Init(&hcan1);
+#endif
 #endif
 }

@@ -270,6 +270,7 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
             (chassis_ptr->ctrl.chassis_controller != CHASSIS_RC &&
              chassis_ptr->ctrl.chassis_controller != CHASSIS_UPC);
         chassis_ptr->ctrl.gimbal_scan = 0;
+        chassis_ptr->ctrl.gimbal_nuc_yaw_active = 0;
         chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
         if (received)
             chassis_ptr->ctrl.gimbal_yaw_sequence = sequence;
@@ -282,6 +283,7 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
         if (chassis_ptr->ctrl.gimbal_scan)
             chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
         chassis_ptr->ctrl.gimbal_scan = 0;
+        chassis_ptr->ctrl.gimbal_nuc_yaw_active = 0;
         const fp32 yaw_delta = (fp32)chassis_ptr->rc->rc_data.ch0 * GIMBAL_ANGLE_DELTA_MAX / RC_VAL_MAX;
         chassis_ptr->ctrl.given_gimbal_l_yaw += yaw_delta;
     }
@@ -293,18 +295,14 @@ static void chassis_calc_rotate_angle(chassis_t* chassis_ptr)
         {
             chassis_ptr->ctrl.given_gimbal_l_yaw = nuc_yaw;
             chassis_ptr->ctrl.gimbal_yaw_sequence = sequence;
-            chassis_ptr->ctrl.gimbal_scan = 0;
+            chassis_ptr->ctrl.gimbal_nuc_yaw_active = 1;
         }
-        else if (scan)
-        {
-            if (!was_scanning)
-                chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
-            chassis_ptr->ctrl.gimbal_scan = 1;
-        }
-        else
-        {
-            chassis_ptr->ctrl.gimbal_scan = 0;
-        }
+        if (!received)
+            chassis_ptr->ctrl.gimbal_nuc_yaw_active = 0;
+
+        chassis_ptr->ctrl.gimbal_scan = scan && !chassis_ptr->ctrl.gimbal_nuc_yaw_active;
+        if (chassis_ptr->ctrl.gimbal_scan && !was_scanning)
+            chassis_ptr->ctrl.given_gimbal_l_yaw = yaw->cur_angle;
         return;
     }
     else

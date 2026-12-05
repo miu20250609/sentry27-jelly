@@ -81,6 +81,7 @@ typedef struct
     fp32 maxpower; // 最大功率限制
     uint8_t chassis_spin; // 小陀螺模式标志
     uint8_t gimbal_scan; // 云台扫描模式标志
+    uint8_t gimbal_nuc_yaw_active; // 当前 UPC 已采用 NUC 大 yaw 目标
     uint32_t gimbal_yaw_sequence;
     uint8_t gimbal_shutdown_flag; // 云台关闭标志
     uint8_t last_gimbal_shutdown_flag; // 上次云台关闭标志

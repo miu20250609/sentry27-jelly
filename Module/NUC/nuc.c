@@ -307,6 +307,7 @@ static void NUC_UpdateGimbal(fp32 yaw)
         return;
     nuc_instance.gimbal_yaw = yaw;
     nuc_instance.gimbal_yaw_sequence++;
+    nuc_instance.gimbal_yaw_update_time = HAL_GetTick();
     nuc_instance.gimbal_yaw_received = 1;
 }
 
@@ -317,7 +318,8 @@ bool NUC_GetGimbalCommand(fp32* yaw, uint32_t* sequence)
 
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    const bool received = nuc_instance.gimbal_yaw_received;
+    const bool received = nuc_instance.gimbal_yaw_received &&
+        (uint32_t)(HAL_GetTick() - nuc_instance.gimbal_yaw_update_time) < NUC_CHASSIS_TIMEOUT_MS;
     if (received)
     {
         *yaw = nuc_instance.gimbal_yaw;

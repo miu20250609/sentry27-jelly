@@ -18,6 +18,7 @@ from referee_simulator import MESSAGES
 ROLES = ("NUC", "NX", "裁判系统")
 DECISION = "0x401  自决策值"
 DRIVE = "0x402  底盘速度与折叠请求"
+YAW = "0x403  大云台角度控制"
 NX_ANGLES = "0x404  角度目标（CAN2）"
 NX_BENCH = "CAN2 通信回显"
 GROUP = "整组 · 10 条裁判报文"
@@ -201,7 +202,7 @@ class Simulator:
             self.page_settings[self.role] = (self.command.get(), self.interval.get(),
                                              {k: v.get() for k, v in self.opts.items()})
         self.role = role
-        choices = {"NUC": (DRIVE, DECISION), "NX": (NX_ANGLES, NX_BENCH),
+        choices = {"NUC": (DRIVE, DECISION, YAW), "NX": (NX_ANGLES, NX_BENCH),
                    "裁判系统": (GROUP, *protocol.REF_COMMANDS)}[role]
         self.menu.configure(values=choices)
         cmd, interval, values = self.page_settings.get(role, (choices[0], "50", {}))
@@ -237,6 +238,8 @@ class Simulator:
             self.field("cap", "超电请求", "关", ("关", "开"))
         elif cmd == DECISION:
             self.field("decision", "uint32 自决策值", "0")
+        elif cmd == YAW:
+            self.field("yaw", "大 yaw 目标角 (°)", "0")
         elif self.role == "裁判系统":
             self.field("robot", "哨兵编号", "7", ("7", "107"))
             self.field("mode", "串口数据模式", "正常", tuple(protocol.MODES))
@@ -289,6 +292,8 @@ class Simulator:
                 can_frame = (0x402, payload)
             elif cmd == DECISION:
                 can_frame = (0x401, protocol.decision(opt["decision"]))
+            elif cmd == YAW:
+                can_frame = (0x403, protocol.yaw_angle(opt["yaw"]))
             elif cmd == NX_ANGLES:
                 can_frame = (protocol.NX_ANGLES_TX,
                              protocol.nx_angles(opt["mode"] == "开", opt["scan"] == "开",

@@ -1,0 +1,143 @@
+*** Using Compiler 'V5.06 update 5 (build 528)', folder: 'F:\keil5\ARM\ARMCC\Bin'
+Build target 'standard_robot_c'
+compiling gimbal.c...
+../BSP/can/bsp_can.h(79): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_CAN_H */
+..\Module\motor/DJI/GM6020/gm6020.h(48): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_GM6020_H
+..\Module\motor/DJI/M2006/m2006.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M2006_H
+..\Module\motor/DJI/M3508/m3508.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M3508_H
+../BSP/usart/bsp_uart.h(56): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_UART_H */
+..\Module\DBUS/dbus.h(57): warning:  #1295-D: Deprecated declaration RemoteData_UART2CAN - give arg types
+  void RemoteData_UART2CAN();
+..\Module\DBUS/dbus.h(60): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_DBUS_H
+..\Module\COMM/CBoard_gimbal.h(29): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_CBOARD_GIMBAL_H
+..\Module\NX/nx.h(39): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NX_H
+..\Module\VOFA/vofa.h(21): warning:  #1295-D: Deprecated declaration Get_Vofa_Ptr - give arg types
+  vofa_t* Get_Vofa_Ptr();
+..\Module\VOFA/vofa.h(23): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_VOFA_H
+..\Module\NUC/nuc.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NUC_H
+..\APP\gimbal.c(334): warning:  #188-D: enumerated type mixed with another type
+      gimbal_ptr->ctrl.gimbal_controller = gimbal_ptr->rc->rc_data.s1;
+..\APP\gimbal.c: 13 warnings, 0 errors
+compiling module_init.c...
+../BSP/can/bsp_can.h(79): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_CAN_H */
+..\Module\motor/DJI/M3508/m3508.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M3508_H
+../BSP/usart/bsp_uart.h(56): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_UART_H */
+..\Module\DBUS/dbus.h(57): warning:  #1295-D: Deprecated declaration RemoteData_UART2CAN - give arg types
+  void RemoteData_UART2CAN();
+..\Module\DBUS/dbus.h(60): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_DBUS_H
+..\Module\IMU/BMI088/BMI088driver.h(112): warning:  #1295-D: Deprecated declaration BMI088_Init - give arg types
+  void BMI088_Init();
+..\Module\IMU/BMI088/BMI088driver.h(113): warning:  #1295-D: Deprecated declaration BMI088_Read - give arg types
+  void BMI088_Read();
+..\Module\IMU/INS/ins.h(43): warning:  #1295-D: Deprecated declaration INS_Init - give arg types
+  void INS_Init();
+..\Module\IMU/INS/ins.h(44): warning:  #1295-D: Deprecated declaration INS_Update - give arg types
+  void INS_Update();
+..\Module\IMU/INS/ins.h(45): warning:  #1295-D: Deprecated declaration IMU_Temperature_Ctrl - give arg types
+  void IMU_Temperature_Ctrl();
+..\Module\Power_Ctrl/power_ctrl.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_POWER_CTRL_H
+../BSP/algorithm/rls.h(106): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_RLS_H
+..\Module\Power_Ctrl/power_ctrl_param_get.h(25): warning:  #1295-D: Deprecated declaration PowerControl_Init - give arg types
+  void PowerControl_Init();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(29): warning:  #1295-D: Deprecated declaration PowerControl_GetParam - give arg types
+  float* PowerControl_GetParam();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(30): warning:  #1295-D: Deprecated declaration PowerControl_ResetRLS - give arg types
+  void PowerControl_ResetRLS();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(31): warning:  #1295-D: Deprecated declaration Get_PowerControlParam_Ptr - give arg types
+  PowerControlParam *Get_PowerControlParam_Ptr();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(33): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_POWER_CTRL_PARAM_GET_H
+..\Module\NUC/nuc.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NUC_H
+..\Module\COMM/CBoard_gimbal.h(29): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_CBOARD_GIMBAL_H
+..\Module\motor/DJI/GM6020/gm6020.h(48): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_GM6020_H
+..\Module\motor/DJI/M2006/m2006.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M2006_H
+..\Module\NX/nx.h(39): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NX_H
+..\Module\Super_Cap/super_cap.h(31): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_SUPER_CAP_H
+..\Module\VOFA/vofa.h(21): warning:  #1295-D: Deprecated declaration Get_Vofa_Ptr - give arg types
+  vofa_t* Get_Vofa_Ptr();
+..\Module\VOFA/vofa.h(23): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_VOFA_H
+..\APP\module_init.c: 25 warnings, 0 errors
+compiling task_init.c...
+..\APP\task_init.h(4): warning:  #1295-D: Deprecated declaration task_init - give arg types
+  void task_init();
+../BSP/can/bsp_can.h(79): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_CAN_H */
+..\Module\motor/DJI/M3508/m3508.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M3508_H
+../BSP/usart/bsp_uart.h(56): warning:  #1-D: last line of file ends without a newline
+  #endif /* BSP_UART_H */
+..\Module\DBUS/dbus.h(57): warning:  #1295-D: Deprecated declaration RemoteData_UART2CAN - give arg types
+  void RemoteData_UART2CAN();
+..\Module\DBUS/dbus.h(60): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_DBUS_H
+..\Module\IMU/BMI088/BMI088driver.h(112): warning:  #1295-D: Deprecated declaration BMI088_Init - give arg types
+  void BMI088_Init();
+..\Module\IMU/BMI088/BMI088driver.h(113): warning:  #1295-D: Deprecated declaration BMI088_Read - give arg types
+  void BMI088_Read();
+..\Module\IMU/INS/ins.h(43): warning:  #1295-D: Deprecated declaration INS_Init - give arg types
+  void INS_Init();
+..\Module\IMU/INS/ins.h(44): warning:  #1295-D: Deprecated declaration INS_Update - give arg types
+  void INS_Update();
+..\Module\IMU/INS/ins.h(45): warning:  #1295-D: Deprecated declaration IMU_Temperature_Ctrl - give arg types
+  void IMU_Temperature_Ctrl();
+..\Module\Power_Ctrl/power_ctrl.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_POWER_CTRL_H
+../BSP/algorithm/rls.h(106): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_RLS_H
+..\Module\Power_Ctrl/power_ctrl_param_get.h(25): warning:  #1295-D: Deprecated declaration PowerControl_Init - give arg types
+  void PowerControl_Init();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(29): warning:  #1295-D: Deprecated declaration PowerControl_GetParam - give arg types
+  float* PowerControl_GetParam();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(30): warning:  #1295-D: Deprecated declaration PowerControl_ResetRLS - give arg types
+  void PowerControl_ResetRLS();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(31): warning:  #1295-D: Deprecated declaration Get_PowerControlParam_Ptr - give arg types
+  PowerControlParam *Get_PowerControlParam_Ptr();
+..\Module\Power_Ctrl/power_ctrl_param_get.h(33): warning:  #1-D: last line of file ends without a newline
+  #endif //NEW_CHASSIS_POWER_CTRL_PARAM_GET_H
+..\Module\Super_Cap/super_cap.h(31): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_SUPER_CAP_H
+..\Module\NUC/nuc.h(61): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NUC_H
+..\Module\NX/nx.h(39): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_NX_H
+..\Module\motor/DJI/GM6020/gm6020.h(48): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_GM6020_H
+..\Module\motor/DJI/M2006/m2006.h(44): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_M2006_H
+..\Module\COMM/CBoard_gimbal.h(29): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_CBOARD_GIMBAL_H
+..\Module\VOFA/vofa.h(21): warning:  #1295-D: Deprecated declaration Get_Vofa_Ptr - give arg types
+  vofa_t* Get_Vofa_Ptr();
+..\Module\VOFA/vofa.h(23): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_VOFA_H
+..\Module\LED/led.h(16): warning:  #1-D: last line of file ends without a newline
+  #endif //STANDARD_ROBOT_C_LED_H
+..\APP\task_init.c: 27 warnings, 0 errors
+linking...
+Program Size: Code=44352 RO-data=844 RW-data=516 ZI-data=45588  
+FromELF: creating hex file...
+"standard_robot_c\standard_robot_c.axf" - 0 Error(s), 65 Warning(s).
+Build Time Elapsed:  00:00:05
